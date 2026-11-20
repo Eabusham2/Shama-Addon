@@ -1,0 +1,23 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "shama.addon.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "AttackCooldownMixin",
+    "BlockBreakingSpeedMixin",
+    "CountPlacementModifierAccessor",
+    "HandSwingDurationMixin",
+    "HandledScreenAccessor",
+    "HeightRangePlacementModifierAccessor",
+    "InteractionManagerMixin",
+    "ItemCooldownMixin",
+    "LivingEntityAccessor",
+    "PlayerMoveC2SPacketMixin",
+    "RarityFilterPlacementModifierAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
