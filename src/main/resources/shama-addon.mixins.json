@@ -12,6 +12,7 @@
     "BangPoseMixin",
     "BlockBreakingSpeedMixin",
     "CountPlacementModifierAccessor",
+    "EntityPassengerInvoker",
     "HandSwingDurationMixin",
     "HandledScreenAccessor",
     "HeightRangePlacementModifierAccessor",

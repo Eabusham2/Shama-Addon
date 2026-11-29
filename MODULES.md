@@ -2237,7 +2237,7 @@ High / long / air / auto jump in one module.
 
 ### mirror++
 
-Copy another player's movement — with them, or a set time behind along their path — walking, jumping, sneaking and flying with them. Start with .mirror <player> or .shadow <player> [seconds].
+Copy another player — with them, or a set time behind along their path — walking, jumping, sneaking, flying, pearling and getting on and off boats, minecarts and mounts with them. Start with .mirror <player> or .shadow <player> [seconds].
 
 **Modes** — Mirror, Shadow
 
@@ -2264,6 +2264,8 @@ Copy another player's movement — with them, or a set time behind along their p
   Look where they looked when you are with them, moving sideways or backwards as needed like you would yourself. Off, you look where you are walking.
 - `turn-speed` — *default `30`*  
   The most your view turns in one tick, in degrees. Lower looks calmer; higher keeps up with sharp turns.
+- `copy-pearls` — *default `true`*  
+  Throw an ender pearl where they threw one, aimed the way they aimed, from your offhand or hotbar, then wait for it to land. Only ever when they did; with no pearls you make your own way to where they landed.
 
 **Flying**
 
@@ -2271,6 +2273,17 @@ Copy another player's movement — with them, or a set time behind along their p
   Fly when they fly: jump and open your elytra where they took off, and steer along their flight path. Needs an elytra on; without one Baritone walks underneath them.
 - `copy-rockets` — *default `true`, hidden until enabled*  
   Fire a rocket where they fired one, from your offhand or hotbar, switching back afterwards. Only ever when they did.
+
+**Vehicles**
+
+- `copy-vehicles` — *default `true`*  
+  Get on when they get on a boat, minecart, horse, donkey, mule, camel, pig, strider or happy ghast, and off when they get off. With a free seat in theirs you ride with them; otherwise you take a free one of the same kind and drive it along their path. Horses need to be tame and saddled, pigs and striders need their stick in your hotbar, happy ghasts a harness.
+- `vehicle-range` — *default `8`, hidden until enabled*  
+  How far from you (Mirror) or from where they got on (Shadow) to look for a free one of the kind they are on.
+- `place-boats-and-carts` — *default `true`, hidden until enabled*  
+  When they take a boat or a minecart and there is no free one near you, put down one of yours from the hotbar: a boat on the water, or ice, nearest their path; a minecart on the nearest rail.
+- `pick-up-after` — *default `true`, hidden until enabled*  
+  When they break their boat or minecart after getting off, to take it with them, break the one mirror++ put down for you and pick it up. It never touches any other.
 
 
 ### movement-extras++

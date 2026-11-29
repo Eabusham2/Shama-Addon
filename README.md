@@ -63,7 +63,7 @@ Settings in GUI persist.
 | **Total** | **100** | |
 
 Every module has settings, and every setting explains itself when you hover over it in-game.
-➡ **[MODULES.md](MODULES.md)** is the full write-up: all 99 modules, every setting, its
+➡ **[MODULES.md](MODULES.md)** is the full write-up: all 100 modules, every setting, its
 default, and every mode.
 
 ### What "(risky)" means
@@ -172,7 +172,7 @@ what the server already sent you.
 - **flight++** — Fly freely. How well it holds up depends on the server's anti-cheat.
 - **freecam++** — Smooth free-flying detached camera with pathing / rotate / sneak options.
 - **jumps++** — High / long / air / auto jump in one module.
-- **mirror++** — Copies another player's movement so a teammate can take you somewhere while you're away: walks the path they walked, jumps, sneaks, looks and flies with them, opening your elytra and firing a rocket only where they did. `.mirror <player>` stays with them; `.shadow <player> [seconds]` follows the same path a set time behind; Baritone walks you back to them when you fall too far behind, without breaking or placing anything. Press a movement key to take over; `.mirror stop` ends it.
+- **mirror++** — Copies another player's movement so a teammate can take you somewhere while you're away: walks the path they walked, jumps, sneaks, looks and flies with them, opening your elytra, firing a rocket and throwing a pearl only where they did, and gets on and off boats, minecarts, horses, camels, pigs, striders and happy ghasts when they do — in their seat if there's a free one, otherwise a free one nearby or your own boat or minecart, picked back up if they pick up theirs. `.mirror <player>` stays with them; `.shadow <player> [seconds]` follows the same path a set time behind; Baritone walks you back to them when you fall too far behind, without breaking or placing anything. Press a movement key to take over; `.mirror stop` ends it.
 - **movement-extras++** — GUI-move / entity-control / slippy / reverse-step in one module.
 - **noclip++** — Lets you move freely through blocks. Works where the server doesn't correct your position (own worlds and lenient servers).
 - **reverse-step++** — Fall down small ledges instantly.
@@ -308,4 +308,4 @@ against it carries the same terms: use it, change it, share it, but keep it open
 `stash-finder`, `chunk-detection`, `block-entities`, `particle-esp`, `ore-highlighting`, `geode-finder`,
 `stronghold-finder`, `tunnel-finder`, `redstone-detection`, `search-map`, `combat-modules`, `movement-modules`,
 `elytra`, `freecam`, `inventory-tools`, `schematic-building`, `litematica`, `packet-logger`,
-`lag-detection`, `hud`, `baritone`, `nether-travel`, `nether-highways`, `highway-mining`, `sound-esp`, `sound-detector`, `follow-player`, `mirror`, `shadow`, `afk-follow`
+`lag-detection`, `hud`, `baritone`, `nether-travel`, `nether-highways`, `highway-mining`, `sound-esp`, `sound-detector`, `follow-player`, `mirror`, `shadow`, `afk-follow`, `vehicle-follow`
