@@ -32,28 +32,6 @@ published unless the build passes, so a broken commit cannot become a download.
 2. Drop the `.jar` into your `mods` folder next to Meteor
 3. Launch — the modules appear in the Meteor menu under their own categories
 
-### Bang module — `bang++`
-
-A master module with two modes. **Command only works if `bang++` is enabled; enabling the module alone doesn't bang.**
-
-**Normal** — Instant hover-lock behind (or in front of) the target. Body stays locked; you can look around (camera + head clamped to **±59°**). Your hips and legs swing forward together to touch their back, then draw away. No walking or crouching. Custom tilt visible on your client only. Settings: height, distance, speed, **front/back**, **Normal/Legit**. `height` min 0.
-
-**Legit** — Baritone walks you to the target first, then you walk/crouch in and out with vanilla animation — looks like a real player doing it. Optional crouch at contact. Others see real movement. (Needs Baritone.)
-
-**`.bang`** (command, `bang++` required):
-- `.bang <player> [speed] [front|back]` — start; speed optional (default = `speed` setting); `front`/`back` optional (default = `position` setting); `front` turns you around to face target
-- `.bang Alex 2` — example: target Alex at 2 swings/second
-- `.bang <player>` while already banging that player — **unbangs them**
-- `.bang` no-arg — stop banging (module stays on)
-- `.unbang` — stop banging
-
-**`.banganim`** (standalone, **no module**, no target lock):
-- `.banganim [speed]` toggle — same Normal pose, **not locked**, you can move + turn; speed optional
-- `.banganim noclip` — working noclip + **no player collision/pushing**
-- `.unbanganim` — off (restores noClip)
-
-Settings in GUI persist.
-
 ---
 
 ## What's in it
@@ -244,6 +222,28 @@ what the server already sent you.
 
 </details>
 
+### Bang module — `bang++`
+
+A master module with two modes. **Command only works if `bang++` is enabled; enabling the module alone doesn't bang.**
+
+**Normal** — Instant hover-lock behind (or in front of) the target. Body stays locked; you can look around (camera + head clamped to **±59°**). Your hips and legs swing forward together to touch their back, then draw away. No walking or crouching. Custom tilt visible on your client only. Settings: height, distance, speed, **front/back**, **Normal/Legit**. `height` min 0.
+
+**Legit** — Baritone walks you to the target first, then you walk/crouch in and out with vanilla animation — looks like a real player doing it. Optional crouch at contact. Others see real movement. (Needs Baritone.)
+
+**`.bang`** (command, `bang++` required):
+- `.bang <player> [speed] [front|back]` — start; speed optional (default = `speed` setting); `front`/`back` optional (default = `position` setting); `front` turns you around to face target
+- `.bang Alex 2` — example: target Alex at 2 swings/second
+- `.bang <player>` while already banging that player — **unbangs them**
+- `.bang` no-arg — stop banging (module stays on)
+- `.unbang` — stop banging
+
+**`.banganim`** (standalone, **no module**, no target lock):
+- `.banganim [speed]` toggle — same Normal pose, **not locked**, you can move + turn; speed optional
+- `.banganim noclip` — working noclip + **no player collision/pushing**
+- `.unbanganim` — off (restores noClip)
+
+Settings in GUI persist.
+
 ---
 
 ## Every module, one line
@@ -360,6 +360,8 @@ useful part.
 
 **GPL-3.0-or-later.** Meteor Client is GPL-3.0 and that licence is copyleft, so anything built
 against it carries the same terms: use it, change it, share it, but keep it open. See [LICENSE](LICENSE).
+
+Copyright (C) 2026 Eabusham2
 
 ---
 
