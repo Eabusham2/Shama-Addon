@@ -249,6 +249,34 @@ For searching the page with a single find:
 
 ---
 
+## HUD elements
+
+Four extra elements in Meteor's HUD editor, under the **Shama** group:
+
+- **shama-radar** — top-down radar of nearby players, north-up, so you can see who is around
+  without turning. Size, range, background and colours are adjustable.
+- **shama-base-radar** — a radar for base hunting: players in red, mobs in yellow, 96 blocks
+  out by default.
+- **shama-light** — block and sky light where you stand.
+- **shama-region** — the region file you are in (`r.X.Z`, 32×32 chunks), for stash hunting.
+
+---
+
+## Commands
+
+- `.travel <x> <z> [nether|overworld]`, `.travel <x> <y> <z> [nether|overworld]`, `.travel stop`
+  — a **travel++** trip.
+- `.mirror <player>`, `.shadow <player> [seconds]`, `.mirror stop` — **mirror++**.
+- `.bang`, `.unbang`, `.banganim`, `.unbanganim` — see [Bang module](#bang-module--bang) above.
+- `.nbt [data]` — paste Java NBT, or leave it blank to use your clipboard (for example what
+  **nbt-adder++** copied). An item (has `id`) goes into your hand in creative; a structure
+  (`size` + `blocks`) is placed at your feet in a world you are hosting.
+- `.bnbt [data]` — the same for Bedrock: a Horion or Toolbox kit or item string, or base64 of a
+  `.mcstructure` file, converted to Java first. Shulker and chest kits arrive already filled.
+  The conversion is best-effort.
+
+---
+
 ## Log cleaner
 
 Not a module: it runs by itself as the game starts, before other mods load, and decides what goes
@@ -328,6 +356,14 @@ useful part.
 **GPL-3.0-or-later.** Meteor Client is GPL-3.0 and that licence is copyleft, so anything built
 against it carries the same terms: use it, change it, share it, but keep it open. See [LICENSE](LICENSE).
 
+---
+
+## Credits
+
+- The ping spoof in **ping-spoofer++** comes from the [Vector addon](https://github.com/cally72jhb/vector-addon).
+- The Baritone mining hook is ported from Nora Tweaks.
+- Built from the [Meteor addon template](https://github.com/MeteorDevelopment/meteor-addon-template).
+
 ## Search keywords (ignore)
 
 `shama-addon`, `minecraft`, `minecraft-java`, `minecraft-1-21-11`, `fabric`, `fabric-mod`,
@@ -335,4 +371,4 @@ against it carries the same terms: use it, change it, share it, but keep it open
 `stash-finder`, `chunk-detection`, `block-entities`, `particle-esp`, `ore-highlighting`, `geode-finder`,
 `stronghold-finder`, `tunnel-finder`, `redstone-detection`, `search-map`, `combat-modules`, `movement-modules`,
 `elytra`, `freecam`, `inventory-tools`, `schematic-building`, `litematica`, `packet-logger`,
-`lag-detection`, `hud`, `baritone`, `nether-travel`, `nether-highways`, `highway-mining`, `sound-esp`, `sound-detector`, `follow-player`, `mirror`, `shadow`, `afk-follow`, `vehicle-follow`, `log-cleaner`, `log-filter`, `log-spoofer`
+`lag-detection`, `hud`, `baritone`, `nether-travel`, `nether-highways`, `highway-mining`, `sound-esp`, `sound-detector`, `follow-player`, `mirror`, `shadow`, `afk-follow`, `vehicle-follow`, `log-cleaner`, `log-filter`, `log-spoofer`, `radar-hud`, `region-hud`, `nbt-command`, `bedrock-nbt`
