@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import re, glob, collections, sys, os
-root = sys.argv[1] if len(sys.argv) > 1 else "/home/claude/hostile-esp"
+# default: the repository this script lives in (tools/..)
+root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 mods = collections.defaultdict(list)
 for p in sorted(glob.glob(os.path.join(root, "src/main/java/shama/addon/modules/*.java"))):
     s = open(p).read()
