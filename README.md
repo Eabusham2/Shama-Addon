@@ -249,6 +249,33 @@ For searching the page with a single find:
 
 ---
 
+## Log cleaner
+
+Not a module: it runs by itself as the game starts, before other mods load, and decides what goes
+into `.minecraft/logs/latest.log` and the console. It is on by default.
+
+Each line is checked in this order:
+
+1. **Force-hide list** — always removed, crash lines included. Covers Meteor and its addons,
+   Baritone, seed crackers, known cheat clients, printers, and this addon.
+2. **Crashes and errors** — kept, so a real crash still shows up (*Show crashes*).
+3. **Mode** — **Denylist** (default) keeps everything else apart from a few extra terms
+   (`xray`, `killaura`, `aimbot`, `autototem`, `autocrystal`). **Allowlist** keeps only lines that
+   match a long list of everyday mods and vanilla startup messages, and hides the rest.
+
+It also hides the loader's mod-list dump (*Hide mod list*) and harmless render and sign-in spam
+from other mods (*Hide render spam*), and writes every line it keeps to a separate
+`logs/shama-clean.log` (*Write clean log*). The loader writes a few lines before the filter
+starts, such as the first "Loading N mods" summary, so those can still reach `latest.log`;
+`shama-clean.log` never has them.
+
+**Settings:** with [Mod Menu](https://modrinth.com/mod/modmenu) installed, the config button for
+Shama addon opens the *Log Filter* screen: on/off, mode, and the toggles above. Changes apply on
+the next launch. Everything, including the word lists and a regex option, is in
+`config/shama-log.json`, which is written on first launch.
+
+---
+
 ## Building it yourself
 
 ```bash
@@ -308,4 +335,4 @@ against it carries the same terms: use it, change it, share it, but keep it open
 `stash-finder`, `chunk-detection`, `block-entities`, `particle-esp`, `ore-highlighting`, `geode-finder`,
 `stronghold-finder`, `tunnel-finder`, `redstone-detection`, `search-map`, `combat-modules`, `movement-modules`,
 `elytra`, `freecam`, `inventory-tools`, `schematic-building`, `litematica`, `packet-logger`,
-`lag-detection`, `hud`, `baritone`, `nether-travel`, `nether-highways`, `highway-mining`, `sound-esp`, `sound-detector`, `follow-player`, `mirror`, `shadow`, `afk-follow`, `vehicle-follow`
+`lag-detection`, `hud`, `baritone`, `nether-travel`, `nether-highways`, `highway-mining`, `sound-esp`, `sound-detector`, `follow-player`, `mirror`, `shadow`, `afk-follow`, `vehicle-follow`, `log-cleaner`, `log-filter`, `log-spoofer`
