@@ -13,6 +13,10 @@
   bases, stashes, farms and players — with a full set of combat, movement and utility modules alongside.
 </p>
 
+<p align="center">
+  Modules I made for my own use. Putting it up in case it's useful to someone else. Built off the Meteor addon template.
+</p>
+
 ---
 
 ## Download
