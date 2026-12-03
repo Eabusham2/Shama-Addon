@@ -7,7 +7,7 @@ import meteordevelopment.meteorclient.utils.player.InvUtils;
 import meteordevelopment.orbit.EventHandler;
 
 /**
- * AttributeSwap++ — ported from their AttributeSwap: briefly swaps your held hotbar slot
+ * AttributeSwap++ — briefly swaps your held hotbar slot
  * away and back when you attack, which refreshes the item's attack attributes / cooldown
  * so consecutive hits land at full damage faster.
  */

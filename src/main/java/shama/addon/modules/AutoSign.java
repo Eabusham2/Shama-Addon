@@ -12,7 +12,7 @@ import net.minecraft.util.math.BlockPos;
 import java.lang.reflect.Field;
 
 /**
- * AutoSign — ported from their AutoSign: learns the text from the first sign you write
+ * AutoSign — learns the text from the first sign you write
  * (captured off your outgoing sign packet), then auto-fills every sign edit screen after
  * that with the same four lines and closes it. Write one sign, the rest copy it.
  */

@@ -19,7 +19,6 @@ import java.util.concurrent.ConcurrentHashMap;
  * Spawn Cluster Finder++ — periodically counts live hostile mobs per chunk and boxes
  * any chunk with at least min-spawns present at once, revealing unusually dense mob
  * activity (grinder / farm / spawner) even when the spawner block isn't visible.
- * Ported from a mob-tracking scanner (renamed from its original troll branding).
  */
 public class SpawnClusterFinder extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();

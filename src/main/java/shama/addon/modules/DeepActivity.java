@@ -476,7 +476,7 @@ public class DeepActivity extends Module {
                     if (Math.abs(x - me.getX()) > r || Math.abs(y - me.getY()) > r || Math.abs(z - me.getZ()) > r) continue;
                     var st = sec.getBlockState(lx, ly, lz);
                     if (st.isAir()) continue;
-                    // matched with the supplied AmethystESP check so every module agrees what counts
+                    // matched with AmethystScan so every module agrees what counts
                     if (!shama.addon.util.AmethystScan.isAmethystLike(st)) continue;
                     int stage = amethystStage(shama.addon.util.BlockPaths.of(st.getBlock()));
                     if (stage < 0) continue;

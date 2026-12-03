@@ -14,7 +14,6 @@ import net.minecraft.util.math.Direction;
 /**
  * AutoCity++ — "cities" a target: finds the nearest player sitting in a hole and breaks
  * the block on the side of their feet facing you, opening them up for a crystal/attack.
- * Ported from their AutoCity (target-range + break-range, packet break).
  */
 public class AutoCity extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();

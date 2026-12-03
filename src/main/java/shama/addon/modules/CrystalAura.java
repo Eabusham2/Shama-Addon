@@ -21,13 +21,12 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * Crystal Aura++ — auto end-crystal combat, ported from their crystal-macro method with
- * the Horion-style extras you asked for:
+ * Crystal Aura++ — auto end-crystal combat, with Horion-style extras:
  *   spam         : place + break as fast as the delays allow (no strict 1-per-cycle).
  *   multi-crystal: place on several valid bases around the target in one tick.
  *   walk-through : place/break without needing line of sight (ignores raycast occlusion).
  *
- * Flow (their method): pick nearest player target -> find obsidian/bedrock bases next to
+ * Flow: pick nearest player target -> find obsidian/bedrock bases next to
  * them with air above -> place crystal -> attack any crystal in range to detonate. Damage
  * gates keep you from blowing yourself up.
  */

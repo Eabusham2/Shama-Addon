@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Base Detector++ — flags chunks emitting lots of particles. Active farms, redstone,
  * brewing, campfires and portals all spew particle packets the server sends you even
  * when far off; a chunk that keeps producing them is almost always a working base.
- * Ported from their BaseDetector (particle-info per chunk). Counts decay over time.
+ * Counts decay over time.
  */
 public class BaseDetector extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -48,7 +48,7 @@ public class BaseDetector extends Module {
         int weight = 1;
         if (weighted.get()) {
             String type = net.minecraft.registry.Registries.PARTICLE_TYPE.getId(p.getParameters().getType()).getPath();
-            // their exact INTERESTING_PARTICLES weights
+            // particle weights
             if (type.contains("witch")) weight = 4;
             else if (type.contains("flame") || type.contains("enchant") || type.contains("spit")) weight = 3;
             else if (type.contains("smoke") || type.contains("portal") || type.contains("happy_villager") || type.contains("heart") || type.contains("campfire") || type.contains("squid_ink") || type.contains("fishing")) weight = 2;

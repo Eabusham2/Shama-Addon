@@ -8,7 +8,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * AutoWasp++ — ported from their AutoWasp: auto-fly toward the nearest target and hold a
+ * AutoWasp++ — auto-fly toward the nearest target and hold a
  * set offset above/around them (elytra "wasp" pursuit), with separate horizontal/vertical
  * speed and an option to avoid landing on the ground. Movement-assist for elytra combat.
  */

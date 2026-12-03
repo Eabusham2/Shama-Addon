@@ -345,13 +345,13 @@ Base/stash chunk finder with selectable detection methods (geology, entities, gr
 - `flat-color` — *default `rgba(60, 130, 255, 90)`, hidden until enabled*  
   Colour used for those patches.
 - `method-unnatural` — *default `true`, hidden until enabled*  
-  Blocks that do not generate underground: cobblestone, planks of any wood, torches, rails, ladders and crafting tables. None of it forms naturally down there, so a cluster of it is somebody's build. From the PlayerChunkFinder approach in the shared files.
+  Blocks that do not generate underground: cobblestone, planks of any wood, torches, rails, ladders and crafting tables. None of it forms naturally down there, so a cluster of it is somebody's build.
 - `unnatural-below-y` — *default `50`, hidden until enabled*  
   Only count those blocks below this height, where none of them belong.
 - `method-redstone` — *default `true`, hidden until enabled*  
-  Powered redstone: repeaters and comparators that are currently carrying a signal. Redstone only stays powered while something is driving it, so a live circuit underground is a base that is running right now rather than one somebody abandoned. Comes from the TuffChunkFinder approach in the shared files.
+  Powered redstone: repeaters and comparators that are currently carrying a signal. Redstone only stays powered while something is driving it, so a live circuit underground is a base that is running right now rather than one somebody abandoned.
 - `method-score` — *default `false`*  
-  Weighted scoring (WizzyScanner / LarpDebug method): each signal in a chunk adds weighted points; flag if total >= min-score. Catches bases that are only mildly suspicious on any single signal but add up.
+  Weighted scoring: each signal in a chunk adds weighted points; flag if total >= min-score. Catches bases that are only mildly suspicious on any single signal but add up.
 - `min-score` — *default `30`, hidden until enabled*  
   Total weighted score to flag a chunk.
 - `min-column-height` — *default `25`, hidden until enabled*  
@@ -699,7 +699,7 @@ Marks amethyst so you can tell a farmed geode from an untouched one — colour e
 **Geode**
 
 - `pillar` — *default `false`*  
-  Shoot a beam up from each geode so you can spot one from across the map instead of only when you are on top of it. Taken from the shared AmethystESP.
+  Shoot a beam up from each geode so you can spot one from across the map instead of only when you are on top of it.
 - `pillar-color` — *default `rgba(180, 100, 255, 90)`, hidden until enabled*  
   Colour of that beam.
 - `toast` — *default `false`*  
@@ -723,7 +723,7 @@ Marks amethyst so you can tell a farmed geode from an untouched one — colour e
 - `below-y` — *default `20`, hidden until enabled*  
   What counts as underground.
 - `tracers` — *default `false`*  
-  Draw a line from you to each geode. From the shared AmethystESP, and useful when a geode is behind terrain and the beam alone is hard to place.
+  Draw a line from you to each geode. Useful when a geode is behind terrain and the beam alone is hard to place.
 - `tracer-color` — *default `rgba(180, 100, 255, 160)`, hidden until enabled*  
   Colour of those lines.
 - `geode-color` — *default `rgba(255, 60, 255, 90)`*  

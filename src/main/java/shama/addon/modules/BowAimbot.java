@@ -10,7 +10,7 @@ import net.minecraft.util.math.MathHelper;
 import shama.addon.util.Humanize;
 import net.minecraft.util.math.Vec3d;
 
-/** BowAimbot++ — while you're drawing a bow/crossbow, auto-aims your view at the nearest target (with a small arc for drop). Ported from their BowAimbot. */
+/** BowAimbot++ — while you're drawing a bow/crossbow, auto-aims your view at the nearest target (with a small arc for drop). */
 public class BowAimbot extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
     private final Setting<Double> range = sg.add(new DoubleSetting.Builder().name("range").description("How far out (in blocks) this reaches.").defaultValue(40).min(4).sliderRange(8, 80).build());

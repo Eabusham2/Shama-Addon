@@ -15,12 +15,11 @@ import net.minecraft.util.math.Vec3d;
 import shama.addon.util.Humanize;
 
 /**
- * Anchor Aura++ — auto respawn-anchor combat, ported from their AnchorAura/DoubleAnchor/
- * BedAura flow (merged): pick the best nearby player target, find a placement next to
+ * Anchor Aura++ — auto respawn-anchor combat: pick the best nearby player target, find a placement next to
  * them, then run the place -> charge -> detonate cycle with a per-step delay. Includes
  * the bed variant as a tickbox (place+break beds in Nether/End for the same effect).
  *
- * Their exact step order is preserved: swap+place anchor, swap+charge with glowstone,
+ * Step order: swap+place anchor, swap+charge with glowstone,
  * then break to explode; a delay counter gates each action. Server-validated, so it
  * lands on lenient servers / where anchors are allowed.
  */

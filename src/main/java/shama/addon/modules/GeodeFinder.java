@@ -149,7 +149,7 @@ public class GeodeFinder extends Module {
     private final SettingGroup sgGeode = settings.createGroup("Geode");
     private final Setting<Boolean> pillar = sgGeode.add(new BoolSetting.Builder()
         .name("pillar")
-        .description("Shoot a beam up from each geode so you can spot one from across the map instead of only when you are on top of it. Taken from the shared AmethystESP.")
+        .description("Shoot a beam up from each geode so you can spot one from across the map instead of only when you are on top of it.")
         .defaultValue(false).build());
     private final Setting<SettingColor> pillarColor = sgGeode.add(new ColorSetting.Builder()
         .name("pillar-color").description("Colour of that beam.")
@@ -203,7 +203,7 @@ public class GeodeFinder extends Module {
 
     private final Setting<Boolean> tracers = sgGeode.add(new BoolSetting.Builder()
         .name("tracers")
-        .description("Draw a line from you to each geode. From the shared AmethystESP, and useful when a geode is behind terrain and the beam alone is hard to place.")
+        .description("Draw a line from you to each geode. Useful when a geode is behind terrain and the beam alone is hard to place.")
         .defaultValue(false).build());
     private final Setting<SettingColor> tracerColor = sgGeode.add(new ColorSetting.Builder()
         .name("tracer-color").description("Colour of those lines.")
@@ -376,7 +376,7 @@ public class GeodeFinder extends Module {
         }
         }
 
-        // whole-geode grouping from the supplied AmethystESP scanner
+        // whole-geode grouping with AmethystScan's flood fill
         if (useFloodFill.get() && mc.world != null) {
             try {
                 var geodes = shama.addon.util.AmethystScan.findGeodes(
@@ -457,7 +457,7 @@ public class GeodeFinder extends Module {
     /**
      * Drop a remembered position only when the server says that block changed.
      *
-     * This is the model from the supplied AmethystESP: found positions live in the map and are
+     * Found positions live in the map and are
      * removed by an explicit update, never by a rescan coming back empty. That is what makes it a
      * real bypass rather than a guess — hiding a block from chunk data is easy, but the server still
      * has to send a block update when somebody breaks it, or your world would go wrong. No update

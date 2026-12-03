@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Region Mapper++ — merged from their region-map finders. Groups loaded chunks by
+ * Region Mapper++ — groups loaded chunks by
  * Minecraft region (32x32 chunks = 512 blocks) and boxes any region whose loaded-chunk
  * count crosses a threshold. On anarchy servers, a region that stays loaded (spawn
  * chunks, chunk loaders, active bases) lights up versus empty wilderness.

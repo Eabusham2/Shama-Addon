@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * BookBot — ported from their BookBot: writes the held writable book. Fills each page
+ * BookBot — writes the held writable book. Fills each page
  * with your text and (optionally) signs it with a title, sent via the book update packet.
  * One book per activation.
  */

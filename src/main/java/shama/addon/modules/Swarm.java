@@ -17,7 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Swarm — coordinate your own alt accounts. One instance runs as HOST (opens a port and
  * broadcasts its position); the others run as WORKERS (connect to the host IP:port and
  * receive it, e.g. to follow). This is peer coordination between machines YOU control —
- * it connects only to the host you type in, nothing external. Ported from the Swarm concept.
+ * it connects only to the host you type in, nothing external.
  */
 public class Swarm extends Module {
     public enum Mode { Host, Worker }

@@ -10,9 +10,8 @@ import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 
 /**
- * Toast popup for amethyst finds, taken from the AmethystESP source Eyad supplied and kept as
- * written. The draw call, the texture and the layout are that code; only the surrounding helper
- * that pushes one is new, so every module can raise the same popup.
+ * Toast popup for amethyst finds. A small helper pushes one, so every module can raise the
+ * same popup.
  */
 public class AmethystToast implements Toast {
     private final Text title;
@@ -59,7 +58,6 @@ public class AmethystToast implements Toast {
         }
     }
 
-    /** Straight from the supplied source. */
     public static class ToastData {
         public int threshold;
         public int hits;

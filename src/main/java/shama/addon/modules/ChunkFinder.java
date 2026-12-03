@@ -34,9 +34,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * Chunk Finder++ — merged from several base/stash chunk-finder variants. Pick which
- * detection METHOD(s) run; a chunk is flagged if any enabled method hits. Each method is
- * the one the originals actually used:
+ * Chunk Finder++ — pick which detection METHOD(s) run; a chunk is flagged if any enabled
+ * method hits:
  *
  *   Geology  - isolated vertical mineral LINES (cobblestone/tuff/andesite/diorite/obsidian
  *              columns over a length, with no same-block within an isolation radius = a
@@ -138,7 +137,7 @@ public class ChunkFinder extends Module {
 
     private final Setting<Boolean> mUnnatural = sgMethods.add(new BoolSetting.Builder()
         .name("method-unnatural")
-        .description("Blocks that do not generate underground: cobblestone, planks of any wood, torches, rails, ladders and crafting tables. None of it forms naturally down there, so a cluster of it is somebody's build. From the PlayerChunkFinder approach in the shared files.")
+        .description("Blocks that do not generate underground: cobblestone, planks of any wood, torches, rails, ladders and crafting tables. None of it forms naturally down there, so a cluster of it is somebody's build.")
         .defaultValue(true).visible(() -> methodPreset.get() == MethodPreset.Custom).build());
     private final Setting<Integer> unnaturalY = sgMethods.add(new IntSetting.Builder()
         .name("unnatural-below-y")
@@ -148,13 +147,13 @@ public class ChunkFinder extends Module {
 
     private final Setting<Boolean> mRedstone = sgMethods.add(new BoolSetting.Builder()
         .name("method-redstone")
-        .description("Powered redstone: repeaters and comparators that are currently carrying a signal. Redstone only stays powered while something is driving it, so a live circuit underground is a base that is running right now rather than one somebody abandoned. Comes from the TuffChunkFinder approach in the shared files.")
+        .description("Powered redstone: repeaters and comparators that are currently carrying a signal. Redstone only stays powered while something is driving it, so a live circuit underground is a base that is running right now rather than one somebody abandoned.")
         .defaultValue(true).visible(() -> methodPreset.get() == MethodPreset.Custom).build());
 
-    private final Setting<Boolean> mScore = sgMethods.add(new BoolSetting.Builder().name("method-score").description("Weighted scoring (WizzyScanner / LarpDebug method): each signal in a chunk adds weighted points; flag if total >= min-score. Catches bases that are only mildly suspicious on any single signal but add up.").defaultValue(false).build());
+    private final Setting<Boolean> mScore = sgMethods.add(new BoolSetting.Builder().name("method-score").description("Weighted scoring: each signal in a chunk adds weighted points; flag if total >= min-score. Catches bases that are only mildly suspicious on any single signal but add up.").defaultValue(false).build());
     private final Setting<Integer> minScore = sgMethods.add(new IntSetting.Builder().name("min-score").description("Total weighted score to flag a chunk.").defaultValue(30).range(1, 300).sliderRange(5, 150).visible(() -> customThresholds.get() && mScore.get()).build());
 
-    // Geology tuning (faithful defaults from the originals).
+    // Geology tuning defaults.
     private final Setting<Integer> lineLength = sgGeo.add(new IntSetting.Builder().name("line-length").description("Min vertical run to count as a line.").defaultValue(10).range(4, 30).sliderRange(5, 20).visible(mGeology::get).build());
     private final Setting<Integer> isolationRadius = sgGeo.add(new IntSetting.Builder().name("isolation-radius").description("A line is only counted if no same block sits within this radius (natural rock is clustered).").defaultValue(8).range(2, 20).sliderRange(3, 16).visible(mGeology::get).build());
     // Per-type deepslate detection (their V1: each type has its own toggle + threshold, each flags independently)
@@ -193,7 +192,7 @@ public class ChunkFinder extends Module {
     private final Map<Long, java.util.List<BlockPos>> highlights = new ConcurrentHashMap<>();
     private final Set<Integer> seenEntities = ConcurrentHashMap.newKeySet();
     private final ConcurrentLinkedQueue<String> alerts = new ConcurrentLinkedQueue<>();
-    // Background scan pool so heavy chunk analysis never blocks the render thread (matches the original's ExecutorService design).
+    // Background scan pool so heavy chunk analysis never blocks the render thread.
     private final Set<Long> scanned = ConcurrentHashMap.newKeySet();
     private java.util.concurrent.ExecutorService scanner;
     private static final int MAX_PENDING = 512;
@@ -594,12 +593,12 @@ public class ChunkFinder extends Module {
     }
 
     private int countEvidence(ChunkPos cp) {
-        // their ChunkFinderV2/V3 evidence blocks scanned in the underground band -50..16
+        // evidence blocks scanned in the underground band -50..16
         int bx = cp.getStartX(), bz = cp.getStartZ(), n = 0;
         net.minecraft.util.math.BlockPos.Mutable m = new net.minecraft.util.math.BlockPos.Mutable();
         for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) for (int y = 16; y >= -50; y--) {
             var b = mc.world.getBlockState(m.set(bx + x, y, bz + z)).getBlock();
-            // their exact ChunkFinderV2/V3 evidence set: vine, kelp, kelp_plant, deepslate
+            // evidence set: vine, kelp, kelp_plant, deepslate
             if (b == net.minecraft.block.Blocks.VINE || b == net.minecraft.block.Blocks.KELP
                 || b == net.minecraft.block.Blocks.KELP_PLANT || b == net.minecraft.block.Blocks.DEEPSLATE) n++;
         }

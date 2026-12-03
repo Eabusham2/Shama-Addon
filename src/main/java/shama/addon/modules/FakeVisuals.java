@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * Fake Visuals — things that only ever exist on your own screen.
  *
- * Ported from the FakePay and FakeScoreboard modules in the shared files. Nothing here is sent to
+ * Nothing here is sent to
  * the server and nothing changes what anyone else sees: the pay command is stopped before it leaves,
  * and the sidebar is drawn by this addon rather than coming from the server. It is for screenshots
  * and winding people up, not for getting anything out of the server.

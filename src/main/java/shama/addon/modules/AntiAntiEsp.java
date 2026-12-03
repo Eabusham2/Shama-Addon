@@ -191,7 +191,7 @@ public class AntiAntiEsp extends Module {
     @Override
     public void onDeactivate() { found.clear(); announced.clear(); }
 
-    /** Amethyst always counts, matched with the supplied AmethystESP check. */
+    /** Amethyst always counts, matched with AmethystScan like every other module. */
     private boolean isAmethyst(BlockPos pos) {
         if (mc.world == null) return false;
         try { return shama.addon.util.AmethystScan.isAmethystLike(mc.world.getBlockState(pos)); }
