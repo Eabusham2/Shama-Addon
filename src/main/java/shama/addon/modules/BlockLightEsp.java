@@ -77,7 +77,7 @@ public class BlockLightEsp extends Module {
     private final Map<Long, Integer> lit = new ConcurrentHashMap<>();
     private int tick;
 
-    public BlockLightEsp() { super(shama.addon.ShamaAddon.HUNT, "light-debug++", "Everything to do with light in one place: light sources, where mobs can spawn, and pockets of darkness that shouldn't be there."); }
+    public BlockLightEsp() { super(shama.addon.ShamaAddon.HUNT, "light-debug++", "Everything to do with light in one place: lit blocks and light sources, where mobs can spawn, and a base finder (dark-chunks) that flags chunks with any block light deep underground — a lit, carved-out space where the ground should be pitch black."); }
 
     @Override public void onActivate() { lit.clear(); crosses.clear(); darkFlagged.clear(); }
     @Override public void onDeactivate() { lit.clear(); crosses.clear(); darkFlagged.clear(); }

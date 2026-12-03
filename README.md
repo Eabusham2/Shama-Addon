@@ -14,7 +14,8 @@
 </p>
 
 <p align="center">
-  Modules I made for my own use. Putting it up in case it's useful to someone else. Built off the Meteor addon template.
+  Modules I made for my own use. Putting it up in case it's useful to someone else. Built off the Meteor addon template.<br>
+  <b>Use at your own risk.</b>
 </p>
 
 ---
@@ -41,6 +42,7 @@ A master module with two modes. **Command only works if `bang++` is enabled; ena
 
 **`.bang`** (command, `bang++` required):
 - `.bang <player> [speed] [front|back]` — start; speed optional (default = `speed` setting); `front`/`back` optional (default = `position` setting); `front` turns you around to face target
+- `.bang Alex 2` — example: target Alex at 2 swings/second
 - `.bang <player>` while already banging that player — **unbangs them**
 - `.bang` no-arg — stop banging (module stays on)
 - `.unbang` — stop banging
@@ -53,7 +55,6 @@ A master module with two modes. **Command only works if `bang++` is enabled; ena
 Settings in GUI persist.
 
 ---
-
 
 ## What's in it
 
@@ -114,7 +115,7 @@ what the server already sent you.
 - **hidden-player-detect++** — Spots players moving around underground where you can't see them, by picking up the traces their movement leaves behind.
 - **hole-finder++** — Finds shafts someone dug and then plugged behind them, and marks the exact block that caps each one.
 - **hopper-debug++** — Finds hoppers and reads the signal strength around them, which gives away sorting systems and hidden storage.
-- **light-debug++** — Everything to do with light in one place: light sources, where mobs can spawn, and pockets of darkness that shouldn't be there.
+- **light-debug++** — Everything to do with light in one place: lit blocks and light sources, where mobs can spawn, and a base finder (dark-chunks) that flags chunks with any block light deep underground — a lit, carved-out space where the ground should be pitch black.
 - **loaded-region-finder++** — Finds 512x512 regions that have an unusual number of chunks loaded — chunk loaders, big bases and other places the server is working hard.
 - **logout-spots++** — Marks where other players log out.
 - **ocean-monument-finder++** — Detects nearby ocean monuments by spotting guardian entities (their only habitat).

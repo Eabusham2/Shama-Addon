@@ -845,7 +845,7 @@ Finds hoppers and reads the signal strength around them, which gives away sortin
 
 ### light-debug++
 
-Everything to do with light in one place: light sources, where mobs can spawn, and pockets of darkness that shouldn't be there.
+Everything to do with light in one place: lit blocks and light sources, where mobs can spawn, and a base finder (dark-chunks) that flags chunks with any block light deep underground — a lit, carved-out space where the ground should be pitch black.
 
 **Modes** — Block, Sky, Total
 
