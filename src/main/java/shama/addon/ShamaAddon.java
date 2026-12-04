@@ -260,6 +260,7 @@ public class ShamaAddon extends MeteorAddon {
         meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.util.Glyphs.Frame.INSTANCE);
         meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.pvp.Crystal.LootLatch.Hook.INSTANCE);
         meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.pvp.PvpKit.CombatTarget.Hook.INSTANCE);
+        meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.detect.Leaks.Capture.INSTANCE);
 
         Commands.add(new NbtCommand());
         Commands.add(new BnbtCommand());

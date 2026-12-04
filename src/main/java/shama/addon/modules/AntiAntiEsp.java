@@ -21,6 +21,23 @@ import net.minecraft.util.math.BlockPos;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import meteordevelopment.meteorclient.utils.render.RenderUtils;
+import net.minecraft.block.BlockState;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtHelper;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.text.HoverEvent;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.Vec3d;
+import shama.addon.ShamaAddon;
+import shama.addon.detect.Leaks;
+import shama.addon.util.Bridge.ModuleChat;
+import shama.addon.util.Bridge;
 
 /**
  * Anti Anti ESP — recovers what the server is hiding by reading the messages it cannot fake.
@@ -180,16 +197,46 @@ public class AntiAntiEsp extends Module {
     /** How far the server says it sends real chunks; -1 until it tells us. */
     private int serverDistance = -1;
 
+    public enum LeakDetection {
+        All("All"), Below_Zero("Below Zero"), Below_20("Below -20"), Below_30("Below -30");
+
+        private final String label;
+
+        LeakDetection(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
+
+    private final SettingGroup sgLeak = settings.createGroup("Leak ESP");
+    private final Setting<Boolean> leakEsp = sgLeak.add(new BoolSetting.Builder().name("leak-esp").description("The old client's block entity debug: box every block entity the server lets slip, in chunk data and updates, and blocks it hides but still gives away through chest and crafter events, sounds and light. Captured all the time, shown while this is on.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.leaks.onEnable(); else this.leaks.onDisable(); } }).build());
+    private final Setting<LeakDetection> leakDetection = sgLeak.add(new EnumSetting.Builder<LeakDetection>().name("leak-detection").description("Which heights to show: everywhere, or only below 0, -20 or -30.").defaultValue(LeakDetection.All).visible(leakEsp::get).onChanged(v -> this.leaks.resync()).build());
+    private final Setting<Boolean> leakBlockFilter = sgLeak.add(new BoolSetting.Builder().name("leak-block-filter").description("Only show the blocks in the list below.").defaultValue(false).visible(leakEsp::get).onChanged(v -> this.leaks.resync()).build());
+    private final Setting<List<Block>> leakBlocks = sgLeak.add(new BlockListSetting.Builder().name("leak-blocks").description("Blocks to show when the block filter is on.").defaultValue(Blocks.CHEST, Blocks.TRAPPED_CHEST, Blocks.BARREL, Blocks.SHULKER_BOX, Blocks.ENDER_CHEST, Blocks.HOPPER, Blocks.SPAWNER, Blocks.CRAFTER).visible(() -> leakEsp.get() && leakBlockFilter.get()).onChanged(v -> this.leaks.resync()).build());
+    private final Setting<Boolean> leakChat = sgLeak.add(new BoolSetting.Builder().name("leak-chat").description("Say in chat when a new leak shows up.").defaultValue(false).visible(leakEsp::get).build());
+    private final Setting<Boolean> leakShowNbt = sgLeak.add(new BoolSetting.Builder().name("leak-show-nbt").description("Add the block entity's data to the chat line, with the full data on hover.").defaultValue(true).visible(() -> leakEsp.get() && leakChat.get()).build());
+    private final Setting<Boolean> leakHints = sgLeak.add(new BoolSetting.Builder().name("leak-hidden-hints").description("Also show blocks the server hides but gives away through events, sounds and light, not only real block entities.").defaultValue(true).visible(leakEsp::get).onChanged(v -> this.leaks.resync()).build());
+    private final Setting<Boolean> leakLightLeaks = sgLeak.add(new BoolSetting.Builder().name("leak-light").description("Find hidden lit blocks from the light the server still sends around them.").defaultValue(true).visible(() -> leakEsp.get() && leakHints.get()).onChanged(v -> this.leaks.restartLightScan()).build());
+    private final Setting<Double> leakRange = sgLeak.add(new DoubleSetting.Builder().name("leak-range").description("Furthest leak to draw, in blocks.").defaultValue(256).range(16, 1024).sliderRange(16, 512).visible(leakEsp::get).build());
+    private final Setting<ShapeMode> leakShape = sgLeak.add(new EnumSetting.Builder<ShapeMode>().name("leak-shape-mode").description("Draw the leak boxes as lines, sides or both.").defaultValue(ShapeMode.Both).visible(leakEsp::get).build());
+    private final Setting<SettingColor> leakColor = sgLeak.add(new ColorSetting.Builder().name("leak-color").description("Colour of real block entities that leaked.").defaultValue(new SettingColor(255, 170, 0, 80)).visible(leakEsp::get).build());
+    private final Setting<SettingColor> leakHintColor = sgLeak.add(new ColorSetting.Builder().name("leak-hint-color").description("Colour of hidden blocks given away by events, sounds or light.").defaultValue(new SettingColor(255, 60, 200, 80)).visible(() -> leakEsp.get() && leakHints.get()).build());
+    private final Setting<Boolean> leakTracers = sgLeak.add(new BoolSetting.Builder().name("leak-tracers").description("Draw a tracer to each leak.").defaultValue(true).visible(leakEsp::get).build());
+    private final Setting<Boolean> leakCustomTracerColor = sgLeak.add(new BoolSetting.Builder().name("leak-custom-tracer-color").description("Use one tracer colour instead of each box's colour.").defaultValue(false).visible(() -> leakEsp.get() && leakTracers.get()).build());
+    private final Setting<SettingColor> leakTracerColor = sgLeak.add(new ColorSetting.Builder().name("leak-tracer-color").description("Tracer colour when the custom tracer colour is on.").defaultValue(new SettingColor(255, 255, 255, 255)).visible(() -> leakEsp.get() && leakTracers.get() && leakCustomTracerColor.get()).build());
+
+    private final LeakEsp leaks = new LeakEsp();
+    private final Bridge.Inbox leakPackets = new Bridge.Inbox();
+
     public AntiAntiEsp() {
         super(shama.addon.ShamaAddon.HUNT, "anti-anti-esp++",
             "Recovers blocks the server left out of your chunk data. It listens to the messages that carry a real position — block entities, particles, sounds, live block changes — and keeps only the ones landing where your client shows plain stone, which is the server contradicting itself.");
     }
 
     @Override
-    public void onActivate() { found.clear(); announced.clear(); }
+    public void onActivate() { found.clear(); announced.clear(); leakPackets.clear(); if (leakEsp.get()) leaks.onEnable(); }
 
     @Override
-    public void onDeactivate() { found.clear(); announced.clear(); }
+    public void onDeactivate() { found.clear(); announced.clear(); leaks.onDisable(); leakPackets.clear(); }
 
     /** Amethyst always counts, matched with AmethystScan like every other module. */
     private boolean isAmethyst(BlockPos pos) {
@@ -365,5 +412,233 @@ public class AntiAntiEsp extends Module {
     public String getInfoString() {
         if (found.isEmpty()) return null;
         return serverDistance > 0 ? found.size() + " (server " + serverDistance + ")" : Integer.toString(found.size());
+    }
+
+    // ------------------------------------------------------------------ leak ESP (the old client's block entity debug)
+
+    @EventHandler
+    private void onLeakTick(TickEvent.Pre event) {
+        leakPackets.drain(packet -> {
+            if (leakEsp.get()) leaks.onPacketApplied(packet);
+        });
+        if (leakEsp.get()) leaks.onTick();
+    }
+
+    @EventHandler
+    private void onLeakPacket(PacketEvent.Receive event) {
+        if (!leakEsp.get()) return;
+        leaks.onPacketReceiveNetty(event);
+        leakPackets.offer(event.packet);
+    }
+
+    @EventHandler
+    private void onLeakRender(Render3DEvent event) {
+        if (leakEsp.get()) leaks.onRender3D(event);
+    }
+
+    /** Block entity debug, drawn with Meteor's renderer: boxes, tracers and a beam over spawners. */
+    private final class LeakEsp {
+        private final Leaks.LightLeakScanner lightScanner = new Leaks.LightLeakScanner();
+        private final Long2ObjectOpenHashMap<Block> layer = new Long2ObjectOpenHashMap<>();
+        private final LongOpenHashSet spawners = new LongOpenHashSet();
+        private int seenGeneration;
+        private int ticks;
+        private String lastSummary = "";
+
+        void onEnable() {
+            Leaks.BlockEntityLeakTracker.recordAdditions(true);
+            this.resync();
+            this.restartLightScan();
+        }
+
+        void onDisable() {
+            Leaks.BlockEntityLeakTracker.recordAdditions(false);
+            this.lightScanner.clear();
+            this.layer.clear();
+            this.spawners.clear();
+        }
+
+        void restartLightScan() {
+            this.lightScanner.clear();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (AntiAntiEsp.this.isActive() && leakEsp.get() && this.lightLeaksOn() && mc.world != null && mc.player != null) {
+                this.lightScanner.queueLoaded(mc.world, mc.player.getBlockPos(), mc.options.getClampedViewDistance());
+            }
+        }
+
+        private boolean lightLeaksOn() {
+            return leakHints.get() && leakLightLeaks.get();
+        }
+
+        void resync() {
+            if (AntiAntiEsp.this.isActive() && leakEsp.get()) {
+                this.layer.clear();
+                this.spawners.clear();
+                this.seenGeneration = Leaks.BlockEntityLeakTracker.generation();
+
+                while (Leaks.BlockEntityLeakTracker.pollAdded() != null) {
+                }
+
+                for (Map.Entry<BlockPos, Leaks.BlockEntityLeakTracker.Entry> entry : Leaks.BlockEntityLeakTracker.view().entrySet()) {
+                    this.accept(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+
+        void onPacketApplied(Packet<?> packet) {
+            if (this.lightLeaksOn()) {
+                this.lightScanner.onPacketApplied(packet);
+            }
+        }
+
+        void onTick() {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (this.lightLeaksOn() && mc.world != null) {
+                this.lightScanner.tick(mc.world);
+            }
+
+            if (++this.ticks % 1200 == 0) {
+                this.logSources();
+            }
+
+            if (Leaks.BlockEntityLeakTracker.generation() != this.seenGeneration) {
+                this.resync();
+            } else {
+                int announcedNow = 0;
+                int more = 0;
+
+                BlockPos pos;
+                while ((pos = Leaks.BlockEntityLeakTracker.pollAdded()) != null) {
+                    Leaks.BlockEntityLeakTracker.Entry entry = Leaks.BlockEntityLeakTracker.view().get(pos);
+                    if (entry != null && this.accept(pos, entry) && leakChat.get()) {
+                        if (announcedNow < 5) {
+                            this.announce(pos, entry);
+                            announcedNow++;
+                        } else {
+                            more++;
+                        }
+                    }
+                }
+
+                if (more > 0) {
+                    ModuleChat.send(AntiAntiEsp.this, ModuleChat.body().text("+").value(more).text(" more"));
+                }
+            }
+        }
+
+        private void logSources() {
+            String summary = "chunk="
+                + Leaks.BlockEntityLeakTracker.count(Leaks.BlockEntityLeakTracker.Source.CHUNK)
+                + " data="
+                + Leaks.BlockEntityLeakTracker.count(Leaks.BlockEntityLeakTracker.Source.DATA)
+                + " event="
+                + Leaks.BlockEntityLeakTracker.count(Leaks.BlockEntityLeakTracker.Source.EVENT)
+                + " sound="
+                + Leaks.BlockEntityLeakTracker.count(Leaks.BlockEntityLeakTracker.Source.SOUND)
+                + " light="
+                + Leaks.BlockEntityLeakTracker.count(Leaks.BlockEntityLeakTracker.Source.LIGHT);
+            if (!summary.equals(this.lastSummary)) {
+                this.lastSummary = summary;
+                ShamaAddon.LOG.info("[Shama] Leak ESP sources: {}", summary);
+            }
+        }
+
+        private boolean accept(BlockPos pos, Leaks.BlockEntityLeakTracker.Entry entry) {
+            if (entry.real() || leakHints.get() && (entry.source() != Leaks.BlockEntityLeakTracker.Source.LIGHT || leakLightLeaks.get())) {
+                Block block = entry.block();
+                if (!this.passesDetection(pos)) {
+                    return false;
+                } else if (leakBlockFilter.get() && block != Blocks.AIR && !leakBlocks.get().contains(block)) {
+                    return false;
+                } else {
+                    this.layer.put(pos.asLong(), block);
+                    if (block == Blocks.SPAWNER) {
+                        this.spawners.add(pos.asLong());
+                    }
+
+                    return true;
+                }
+            } else {
+                return false;
+            }
+        }
+
+        private void announce(BlockPos pos, Leaks.BlockEntityLeakTracker.Entry entry) {
+            NbtCompound tag = entry.tag();
+            ModuleChat.Body body = ModuleChat.body().name(entry.block() == Blocks.AIR ? "Hidden block" : entry.block().getName().getString());
+            if (!entry.real()) {
+                body.text(" (from " + entry.source().name().toLowerCase() + ")");
+            }
+
+            String mob = tag == null
+                ? null
+                : tag.getCompound("SpawnData").flatMap(data -> data.getCompound("entity")).flatMap(entity -> entity.getString("id")).orElse(null);
+            if (mob != null) {
+                body.text(" (").value(mob.replace("minecraft:", "")).text(")");
+            }
+
+            body.text(" at ").coords(pos.getX(), pos.getY(), pos.getZ());
+            if (leakShowNbt.get() && tag != null) {
+                String snbt = tag.toString();
+                if (snbt.length() > 200) {
+                    snbt = snbt.substring(0, 200) + "...";
+                }
+
+                Text full = NbtHelper.toPrettyPrintedText(tag);
+                body.append(Text.literal(" " + snbt).styled(style -> style.withHoverEvent(new HoverEvent.ShowText(full))));
+            }
+
+            ModuleChat.send(AntiAntiEsp.this, body);
+        }
+
+        private boolean passesDetection(BlockPos pos) {
+            return switch (leakDetection.get()) {
+                case Below_Zero -> pos.getY() < 0;
+                case Below_20 -> pos.getY() < -20;
+                case Below_30 -> pos.getY() < -30;
+                default -> true;
+            };
+        }
+
+        /** Anti-ESP that swaps a real block entity for air or stone is undone on your client. */
+        void onPacketReceiveNetty(PacketEvent.Receive event) {
+            if (event.packet instanceof BlockUpdateS2CPacket packet) {
+                if (Leaks.BlockEntityLeakTracker.containsReal(packet.getPos())) {
+                    BlockState state = packet.getState();
+                    if (state.isAir() || state.isOf(Blocks.STONE) || state.isOf(Blocks.DEEPSLATE)) {
+                        event.cancel();
+                    }
+                }
+            }
+        }
+
+        void onRender3D(Render3DEvent event) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc.player == null) return;
+            Vec3d eye = mc.player.getCameraPosVec(event.tickDelta);
+            double rangeSq = leakRange.get() * leakRange.get();
+            for (Long2ObjectMap.Entry<Block> e : this.layer.long2ObjectEntrySet()) {
+                BlockPos pos = BlockPos.fromLong(e.getLongKey());
+                if (eye.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) > rangeSq) continue;
+                SettingColor side = e.getValue() == Blocks.AIR ? leakHintColor.get() : leakColor.get();
+                Color line = new Color(side.r, side.g, side.b, 255);
+                event.renderer.box(pos, side, line, leakShape.get(), 0);
+                if (leakTracers.get()) {
+                    Color tracer = leakCustomTracerColor.get() ? leakTracerColor.get() : line;
+                    event.renderer.line(RenderUtils.center.x, RenderUtils.center.y, RenderUtils.center.z, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, tracer);
+                }
+            }
+
+            if (!this.spawners.isEmpty()) {
+                Color beam = new Color(leakColor.get().r, leakColor.get().g, leakColor.get().b, 255);
+                LongIterator it = this.spawners.iterator();
+                while (it.hasNext()) {
+                    BlockPos pos = BlockPos.fromLong(it.nextLong());
+                    if (!(eye.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5) > rangeSq)) {
+                        event.renderer.box(pos.getX() + 0.3, pos.getY() + 1.0, pos.getZ() + 0.3, pos.getX() + 0.7, pos.getY() + 257.0, pos.getZ() + 0.7, beam, beam, ShapeMode.Lines, 0);
+                    }
+                }
+            }
+        }
     }
 }
