@@ -12,6 +12,41 @@ import meteordevelopment.orbit.EventHandler;
 import net.minecraft.network.packet.c2s.play.CommandExecutionC2SPacket;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import meteordevelopment.meteorclient.events.world.TickEvent;
+import meteordevelopment.meteorclient.settings.BoolSetting;
+import meteordevelopment.meteorclient.settings.Setting;
+import meteordevelopment.meteorclient.settings.SettingGroup;
+import meteordevelopment.meteorclient.settings.StringSetting;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.scoreboard.ReadableScoreboardScore;
+import net.minecraft.scoreboard.ScoreAccess;
+import net.minecraft.scoreboard.ScoreHolder;
+import net.minecraft.scoreboard.Scoreboard;
+import net.minecraft.scoreboard.ScoreboardCriterion.RenderType;
+import net.minecraft.scoreboard.ScoreboardCriterion;
+import net.minecraft.scoreboard.ScoreboardDisplaySlot;
+import net.minecraft.scoreboard.ScoreboardEntry;
+import net.minecraft.scoreboard.ScoreboardObjective;
+import net.minecraft.scoreboard.Team;
+import net.minecraft.scoreboard.number.FixedNumberFormat;
+import net.minecraft.scoreboard.number.NumberFormat;
+import net.minecraft.scoreboard.number.StyledNumberFormat;
+import net.minecraft.text.MutableText;
+import net.minecraft.text.StringVisitable;
+import net.minecraft.text.Style;
+import net.minecraft.text.Text;
+import net.minecraft.text.TextVisitFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Fake Visuals — things that only ever exist on your own screen.
@@ -72,6 +107,29 @@ public class FakeVisuals extends Module {
         .name("text-color").description("Colour of the rows.")
         .defaultValue(new SettingColor(255, 255, 255, 255)).visible(sidebar::get).build());
 
+    private final SettingGroup sgStats = settings.createGroup("Fake stats");
+    private final Setting<Boolean> fakeStats = sgStats.add(new BoolSetting.Builder().name("fake-stats").description("The old client's fake stats: on your screen only, show your own name and stats on the server's real sidebar and tab list instead of a separate panel. Blank stats get scrambled numbers.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.stats.onEnable(); else this.stats.onDisable(); } }).build());
+    private final Setting<String> fsName = sgStats.add(new StringSetting.Builder().name("fake-name").description("Name to show for you on the sidebar and tab list. Blank keeps your own.").defaultValue("Shama").visible(fakeStats::get).build());
+    private final Setting<String> fsMoney = sgStats.add(new StringSetting.Builder().name("fake-money").description("Money to show, e.g. 1.2B. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
+    private final Setting<String> fsShards = sgStats.add(new StringSetting.Builder().name("fake-shards").description("Shards to show. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
+    private final Setting<String> fsKills = sgStats.add(new StringSetting.Builder().name("fake-kills").description("Kills to show. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
+    private final Setting<String> fsDeaths = sgStats.add(new StringSetting.Builder().name("fake-deaths").description("Deaths to show. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
+    private final Setting<String> fsPlaytime = sgStats.add(new StringSetting.Builder().name("fake-playtime").description("Playtime to show. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
+    private final Setting<String> fsTeam = sgStats.add(new StringSetting.Builder().name("fake-team").description("Team to show. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
+
+    private Setting<String> statSetting(String name) {
+        return switch (name) {
+            case "Money" -> fsMoney;
+            case "Shards" -> fsShards;
+            case "Kills" -> fsKills;
+            case "Deaths" -> fsDeaths;
+            case "Playtime" -> fsPlaytime;
+            default -> fsTeam;
+        };
+    }
+
+    private final FakeStatsEngine stats = new FakeStatsEngine();
+
     public FakeVisuals() {
         super(shama.addon.ShamaAddon.MISC, "fake-visuals++",
             "Client-side fakes for screenshots — a pay receipt that never sends, and a sidebar of your own invention.");
@@ -130,5 +188,696 @@ public class FakeVisuals extends Module {
             i++;
         }
         text.end();
+    }
+
+    @Override
+    public void onActivate() {
+        if (fakeStats.get()) stats.onEnable();
+    }
+
+    @Override
+    public void onDeactivate() {
+        stats.onDisable();
+    }
+
+    @EventHandler
+    private void onFakeStatsTick(TickEvent.Post event) {
+        if (fakeStats.get()) stats.refresh();
+    }
+
+    /** Fake stats: the old client's fake stats. Puts your own name and stats on the server's sidebar and tab list on your screen; blank stats get scrambled numbers. */
+    public final class FakeStatsEngine {
+        private static final Logger LOGGER = LoggerFactory.getLogger("Shama");
+        private static final String OBJECTIVE = "shama_fs";
+        private static final String SHOWN_BY_DEFAULT = "Shama";
+        private static final int LINES = 15;
+        private static final Comparator<ScoreboardEntry> ORDER = Comparator.comparingInt(ScoreboardEntry::comp_2128)
+            .reversed()
+            .thenComparing(ScoreboardEntry::comp_2127, String.CASE_INSENSITIVE_ORDER);
+        private static final Pattern MONEY = Pattern.compile("\\$\\s?(\\d[\\d.,]*[KkMmBbTtQq]?)");
+        private static final String SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ";
+        private static volatile FakeStatsEngine active;
+        private final Setting<String> playerName = fsName;
+        private final FakeStatsEngine.Stat money = this.stat("Money", "money", "balance", "$");
+        private final List<FakeStatsEngine.Stat> stats = List.of(
+            this.money,
+            this.stat("Shards", "shards", "★"),
+            this.stat("Kills", "kills", "\ud83d\udde1", "⚔"),
+            this.stat("Deaths", "deaths", "☠"),
+            this.stat("Playtime", "playtime", "⌚"),
+            this.stat("Team", "team")
+        );
+        private long seed;
+        private boolean applying;
+        private Scoreboard board;
+        private ScoreboardObjective fake;
+        private ScoreboardObjective serverSidebar;
+        private String sidebarMoney;
+        private boolean nameReported;
+
+        private FakeStatsEngine.Stat stat(String name, String... markers) {
+            return new FakeStatsEngine.Stat(statSetting(name), markers);
+        }
+
+        public static boolean redirect(Scoreboard board, ScoreboardDisplaySlot slot, ScoreboardObjective objective) {
+            FakeStatsEngine module = active;
+            if (module == null || module.applying || slot != ScoreboardDisplaySlot.SIDEBAR) {
+                return false;
+            } else if (objective != null && "shama_fs".equals(objective.getName())) {
+                return false;
+            } else {
+                module.serverSidebar = objective;
+                if (objective == null) {
+                    return false;
+                } else {
+                    ScoreboardObjective shown = module.install(board);
+                    if (shown == null) {
+                        return false;
+                    } else {
+                        module.applying = true;
+
+                        try {
+                            board.setObjectiveSlot(ScoreboardDisplaySlot.SIDEBAR, shown);
+                        } finally {
+                            module.applying = false;
+                        }
+
+                        return true;
+                    }
+                }
+            }
+        }
+
+        public static Text tabName(UUID player, Text name) {
+            FakeStatsEngine module = active;
+            return module != null && name != null && isSelf(player) ? module.fakeTabMoney(name) : name;
+        }
+
+        public static StringVisitable tabText(StringVisitable text) {
+            FakeStatsEngine module = active;
+            return (StringVisitable)(module != null && text instanceof Text line ? module.fakeTabMoney(line) : text);
+        }
+
+        public static ReadableScoreboardScore tabScore(ScoreHolder holder, ReadableScoreboardScore real) {
+            final FakeStatsEngine module = active;
+            ClientPlayerEntity player = MinecraftClient.getInstance().player;
+            return module != null && real != null && player != null && player.getNameForScoreboard().equals(holder.getNameForScoreboard())
+                ? new ReadableScoreboardScore() {
+                    @Override
+                    public int getScore() {
+                        return real.getScore();
+                    }
+
+                    @Override
+                    public boolean isLocked() {
+                        return real.isLocked();
+                    }
+
+                    @Override
+                    public NumberFormat getNumberFormat() {
+                        return real.getNumberFormat();
+                    }
+
+                    @Override
+                    public MutableText getFormattedScore(NumberFormat fallback) {
+                        return Text.empty().append(module.fakeTabMoney(real.getFormattedScore(fallback)));
+                    }
+                }
+                : real;
+        }
+
+        void onEnable() {
+            this.seed = ThreadLocalRandom.current().nextLong();
+            active = this;
+            this.refresh();
+        }
+
+        void onDisable() {
+            active = null;
+            this.restore();
+        }
+
+        void refresh() {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc.world == null) {
+                this.board = null;
+                this.fake = null;
+                this.serverSidebar = null;
+                this.sidebarMoney = null;
+            } else {
+                Scoreboard current = mc.world.getScoreboard();
+                if (current != this.board) {
+                    this.board = current;
+                    this.fake = null;
+                    this.serverSidebar = null;
+                }
+
+                ScoreboardObjective shown = current.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+                if (this.serverSidebar == null || this.serverSidebar.getScoreboard() != current) {
+                    this.serverSidebar = shown != null && !"shama_fs".equals(shown.getName()) ? shown : null;
+                }
+
+                if (this.serverSidebar == null) {
+                    this.sidebarMoney = null;
+                    if (this.fake != null && shown == this.fake) {
+                        this.applying = true;
+
+                        try {
+                            current.setObjectiveSlot(ScoreboardDisplaySlot.SIDEBAR, null);
+                        } finally {
+                            this.applying = false;
+                        }
+                    }
+                } else {
+                    ScoreboardObjective installed = this.install(current);
+                    if (installed != null) {
+                        if (current.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR) != installed) {
+                            this.applying = true;
+
+                            try {
+                                current.setObjectiveSlot(ScoreboardDisplaySlot.SIDEBAR, installed);
+                            } finally {
+                                this.applying = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private ScoreboardObjective install(Scoreboard current) {
+            ScoreboardObjective server = this.serverSidebar;
+            if (server != null && server.getScoreboard() == current) {
+                ScoreboardObjective objective = current.getNullableObjective("shama_fs");
+                if (objective == null) {
+                    objective = current.addObjective("shama_fs", ScoreboardCriterion.DUMMY, Text.empty(), RenderType.INTEGER, false, server.getNumberFormat());
+                }
+
+                this.fake = objective;
+                this.board = current;
+                objective.setNumberFormat(server.getNumberFormat());
+                this.writeRows(current, objective, server);
+                return objective;
+            } else {
+                return this.fake;
+            }
+        }
+
+        private void writeRows(Scoreboard current, ScoreboardObjective objective, ScoreboardObjective server) {
+            List<ScoreboardEntry> rows = new ArrayList<>();
+
+            for (ScoreboardEntry entry : current.getScoreboardEntries(server)) {
+                if (!entry.hidden()) {
+                    rows.add(entry);
+                }
+            }
+
+            rows.sort(ORDER);
+            if (rows.size() > 15) {
+                rows.subList(15, rows.size()).clear();
+            }
+
+            Text title = visible(server.getDisplayName());
+            Text renamedTitle = this.renamed(title);
+            objective.setDisplayName(renamedTitle != null ? renamedTitle : this.mask(title, 0));
+            boolean nameShown = renamedTitle != null;
+            NumberFormat format = server.getNumberFormatOr(StyledNumberFormat.RED);
+            this.sidebarMoney = null;
+
+            for (int i = 0; i < rows.size(); i++) {
+                ScoreboardEntry row = rows.get(i);
+                Text name = visible(Team.decorateName(current.getScoreHolderTeam(row.comp_2127()), row.name()));
+                Text number = visible(row.formatted(format));
+                Text renamed = this.renamed(name);
+                FakeStatsEngine.Hit hit = renamed == null ? this.find(name.getString(), number.getString()) : null;
+                String custom = hit != null ? hit.stat().value().get().strip() : "";
+                String shown = null;
+                if (renamed != null) {
+                    name = renamed;
+                    nameShown = true;
+                } else if (custom.isEmpty()) {
+                    name = this.mask(name, i + 1);
+                    number = this.mask(number, i + 1);
+                    if (hit != null) {
+                        shown = (hit.inNumber() ? number : name).getString().substring(hit.start(), hit.end());
+                    }
+                } else {
+                    Text target = hit.inNumber() ? number : name;
+                    shown = fit(target.getString().substring(hit.start(), hit.end()), custom);
+                    Text swapped = replace(target, List.of(new int[]{hit.start(), hit.end()}), shown);
+                    name = hit.inNumber() ? this.mask(name, i + 1) : swapped;
+                    number = hit.inNumber() ? swapped : this.mask(number, i + 1);
+                }
+
+                if (hit != null && hit.stat() == this.money) {
+                    this.sidebarMoney = shown;
+                }
+
+                ScoreHolder holder = ScoreHolder.fromName(holderName(i));
+                current.clearTeam(holder.getNameForScoreboard());
+                ScoreAccess access = current.getOrCreateScore(holder, objective);
+                access.setScore(row.comp_2128());
+                access.setDisplayText(name);
+                access.setNumberFormat(new FixedNumberFormat(number));
+            }
+
+            for (int i = rows.size(); i < 15; i++) {
+                ScoreHolder holder = ScoreHolder.fromName(holderName(i));
+                if (current.getScore(holder, objective) != null) {
+                    current.removeScore(holder, objective);
+                }
+            }
+
+            if (!nameShown && !this.playerName.get().isBlank() && !this.nameReported) {
+                this.nameReported = true;
+                this.reportMissingName(current, rows, format, title);
+            }
+        }
+
+        private void reportMissingName(Scoreboard current, List<ScoreboardEntry> rows, NumberFormat format, Text title) {
+            StringBuilder lines = new StringBuilder("title: ").append(escaped(title.getString()));
+
+            for (ScoreboardEntry row : rows) {
+                Text name = visible(Team.decorateName(current.getScoreHolderTeam(row.comp_2127()), row.name()));
+                lines.append("\n  ").append(escaped(name.getString())).append(" | ").append(escaped(visible(row.formatted(format)).getString()));
+            }
+
+            LOGGER.info("Fake Stats: no sidebar line shows the name {}\n{}", selfName(), lines);
+        }
+
+        private static String escaped(String text) {
+            StringBuilder out = new StringBuilder(text.length());
+
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c >= ' ' && c < 127) {
+                    out.append(c);
+                } else {
+                    out.append(String.format("\\u%04X", Integer.valueOf(c)));
+                }
+            }
+
+            return out.toString();
+        }
+
+        private void restore() {
+            Scoreboard current = this.board;
+            ScoreboardObjective server = this.serverSidebar;
+            ScoreboardObjective shown = this.fake;
+            this.board = null;
+            this.fake = null;
+            this.serverSidebar = null;
+            this.sidebarMoney = null;
+            if (current != null) {
+                if (current.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR) == shown) {
+                    ScoreboardObjective back = server != null && server.getScoreboard() == current ? server : null;
+                    current.setObjectiveSlot(ScoreboardDisplaySlot.SIDEBAR, back);
+                }
+
+                ScoreboardObjective leftover = current.getNullableObjective("shama_fs");
+                if (leftover != null) {
+                    current.removeObjective(leftover);
+                }
+            }
+        }
+
+        private FakeStatsEngine.Hit find(String name, String number) {
+            for (FakeStatsEngine.Stat stat : this.stats) {
+                int[] value = valueAfter(name, stat);
+                if (value != null && value[0] < value[1]) {
+                    return new FakeStatsEngine.Hit(stat, false, value[0], value[1]);
+                }
+
+                if (value != null) {
+                    return new FakeStatsEngine.Hit(stat, true, 0, number.length());
+                }
+
+                value = valueAfter(number, stat);
+                if (value != null) {
+                    return new FakeStatsEngine.Hit(stat, true, value[0], value[1]);
+                }
+            }
+
+            return null;
+        }
+
+        private static int[] valueAfter(String line, FakeStatsEngine.Stat stat) {
+            for (String marker : stat.markers()) {
+                int at = markerAt(line, marker);
+                if (at >= 0) {
+                    int start = at + marker.length();
+                    int end = line.length();
+
+                    while (start < end && (Character.isWhitespace(line.charAt(start)) || line.charAt(start) == ':')) {
+                        start++;
+                    }
+
+                    while (end > start && Character.isWhitespace(line.charAt(end - 1))) {
+                        end--;
+                    }
+
+                    return new int[]{start, end};
+                }
+            }
+
+            return null;
+        }
+
+        private static int markerAt(String line, String marker) {
+            String text = folded(line);
+            boolean wordStart = wordChar(marker.charAt(0));
+            boolean wordEnd = wordChar(marker.charAt(marker.length() - 1));
+
+            for (int at = 0; at + marker.length() <= text.length(); at++) {
+                int end = at + marker.length();
+                if (text.regionMatches(true, at, marker, 0, marker.length())
+                    && (!wordStart || at <= 0 || !wordChar(text.charAt(at - 1)))
+                    && (!wordEnd || end >= text.length() || !wordChar(text.charAt(end)))) {
+                    return at;
+                }
+            }
+
+            return -1;
+        }
+
+        private static String folded(String line) {
+            char[] out = line.toCharArray();
+
+            for (int i = 0; i < out.length; i++) {
+                int letter = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ".indexOf(out[i]);
+                if (letter >= 0) {
+                    out[i] = (char)(97 + letter);
+                }
+            }
+
+            return new String(out);
+        }
+
+        private static boolean wordChar(char c) {
+            return Character.isLetterOrDigit(c) || c == '_';
+        }
+
+        private static String selfName() {
+            ClientPlayerEntity player = MinecraftClient.getInstance().player;
+            return player != null ? player.getGameProfile().name() : null;
+        }
+
+        private Text renamed(Text line) {
+            String self = selfName();
+            int at = self != null ? markerAt(line.getString(), self) : -1;
+            if (at < 0) {
+                return null;
+            } else {
+                String custom = this.playerName.get().strip();
+                return (Text)(custom.isEmpty() ? line : replace(line, List.of(new int[]{at, at + self.length()}), custom));
+            }
+        }
+
+        private static String fit(String real, String custom) {
+            String bare = custom.startsWith("$") ? custom.substring(1).strip() : custom;
+            return real.startsWith("$") ? "$" + bare : bare;
+        }
+
+        private String tabMoney() {
+            String custom = this.money.value().get().strip();
+            String shown = custom.isEmpty() ? this.sidebarMoney : custom;
+            if (shown == null) {
+                return null;
+            } else {
+                shown = shown.startsWith("$") ? shown.substring(1).strip() : shown.strip();
+                return shown.isEmpty() ? null : shown;
+            }
+        }
+
+        private Text fakeTabMoney(Text line) {
+            String shown = this.tabMoney();
+            if (shown != null && line.getString().indexOf(36) >= 0) {
+                Text clean = visible(line);
+                Matcher matcher = MONEY.matcher(clean.getString());
+                List<int[]> ranges = new ArrayList<>();
+
+                while (matcher.find()) {
+                    ranges.add(new int[]{matcher.start(1), matcher.end(1)});
+                }
+
+                return (Text)(ranges.isEmpty() ? line : replace(clean, ranges, shown));
+            } else {
+                return line;
+            }
+        }
+
+        private static boolean isSelf(UUID player) {
+            ClientPlayerEntity self = MinecraftClient.getInstance().player;
+            return self != null && self.getUuid().equals(player);
+        }
+
+        private static Text visible(Text line) {
+            if (line.getString().indexOf(167) < 0) {
+                return line;
+            } else {
+                MutableText out = Text.empty();
+                StringBuilder run = new StringBuilder();
+                Style[] runStyle = new Style[]{null};
+                TextVisitFactory.visitFormatted(line, Style.EMPTY, (index, style, codePoint) -> {
+                    if (runStyle[0] != null && !style.equals(runStyle[0])) {
+                        out.append(Text.literal(run.toString()).setStyle(runStyle[0]));
+                        run.setLength(0);
+                    }
+
+                    runStyle[0] = style;
+                    run.appendCodePoint(codePoint);
+                    return true;
+                });
+                if (!run.isEmpty()) {
+                    out.append(Text.literal(run.toString()).setStyle(runStyle[0]));
+                }
+
+                return out;
+            }
+        }
+
+        private static MutableText replace(Text line, List<int[]> ranges, String text) {
+            if (line.getString().isEmpty()) {
+                return Text.literal(text);
+            } else {
+                MutableText out = Text.empty();
+                int[] pos = new int[]{0};
+                int[] next = new int[]{0};
+                line.visit((style, piece) -> {
+                    int start = pos[0];
+                    int end = start + piece.length();
+                    int cursor = start;
+
+                    while (cursor < end) {
+                        int[] range = next[0] < ranges.size() ? ranges.get(next[0]) : null;
+                        if (range == null || range[0] >= end) {
+                            out.append(Text.literal(piece.substring(cursor - start)).setStyle(style));
+                            cursor = end;
+                        } else if (cursor < range[0]) {
+                            out.append(Text.literal(piece.substring(cursor - start, range[0] - start)).setStyle(style));
+                            cursor = range[0];
+                        } else {
+                            if (cursor == range[0]) {
+                                out.append(Text.literal(text).setStyle(style));
+                            }
+
+                            cursor = Math.min(end, range[1]);
+                            if (cursor == range[1]) {
+                                next[0]++;
+                            }
+                        }
+                    }
+
+                    pos[0] = end;
+                    return Optional.empty();
+                }, Style.EMPTY);
+                return out;
+            }
+        }
+
+        private static String holderName(int row) {
+            return new String(new char[]{'\ue000', (char)(57360 + row)});
+        }
+
+        private Text mask(Text line, int row) {
+            if (line == null) {
+                return Text.empty();
+            } else {
+                MutableText out = Text.empty();
+                boolean[] changed = new boolean[]{false};
+                int[] number = new int[]{0};
+                line.visit((style, text) -> {
+                    String shown = this.maskText(text, row, number);
+                    if (!shown.equals(text)) {
+                        changed[0] = true;
+                    }
+
+                    out.append(Text.literal(shown).setStyle(style));
+                    return Optional.empty();
+                }, Style.EMPTY);
+                return (Text)(changed[0] ? out : line);
+            }
+        }
+
+        private String maskText(String text, int row, int[] number) {
+            StringBuilder out = null;
+            int i = 0;
+
+            while (i < text.length()) {
+                int cp = text.codePointAt(i);
+                if (!Character.isDigit(cp)) {
+                    if (out != null) {
+                        out.appendCodePoint(cp);
+                    }
+
+                    i += Character.charCount(cp);
+                } else {
+                    int end = i;
+
+                    while (true) {
+                        if (end < text.length()) {
+                            int c = text.codePointAt(end);
+                            int width = Character.charCount(c);
+                            if (Character.isDigit(c)) {
+                                end += width;
+                                continue;
+                            }
+
+                            if ((c == 44 || c == 46) && end + width < text.length() && Character.isDigit(text.codePointAt(end + width))) {
+                                end += width;
+                                continue;
+                            }
+                        }
+
+                        String raw = text.substring(i, end);
+                        String fake = this.fakeNumber(row, (int)(number[0]++), raw);
+                        if (out == null) {
+                            if (!fake.equals(raw)) {
+                                out = new StringBuilder(text.length()).append(text, 0, i).append(fake);
+                            }
+                        } else {
+                            out.append(fake);
+                        }
+
+                        i = end;
+                        break;
+                    }
+                }
+            }
+
+            return out == null ? text : out.toString();
+        }
+
+        private String fakeNumber(int row, int index, String raw) {
+            int digits = 0;
+
+            for (int i = 0; i < raw.length(); i++) {
+                char c = raw.charAt(i);
+                if (c >= '0' && c <= '9') {
+                    digits++;
+                }
+            }
+
+            if (digits == 0) {
+                return raw;
+            } else if (digits > 15) {
+                return this.shiftWide(row, index, raw);
+            } else {
+                long value = 0L;
+
+                for (int ix = 0; ix < raw.length(); ix++) {
+                    char c = raw.charAt(ix);
+                    if (c >= '0' && c <= '9') {
+                        value = value * 10L + (c - '0');
+                    }
+                }
+
+                long span = pow10(digits);
+                long offset = Long.remainderUnsigned(mix(this.seed ^ row * 1315423911L ^ index * 2654435761L ^ digits), span);
+                if (offset == 0L) {
+                    offset = 1L;
+                }
+
+                boolean leadingZero = raw.charAt(0) == '0' && digits > 1;
+                long fake = shifted(value, offset, span, digits, leadingZero);
+                if (fake == value) {
+                    fake = shifted(value, offset == span - 1L ? 1L : offset + 1L, span, digits, leadingZero);
+                }
+
+                String rendered = Long.toString(fake);
+                if (rendered.length() < digits) {
+                    rendered = "0".repeat(digits - rendered.length()) + rendered;
+                }
+
+                StringBuilder result = new StringBuilder(raw.length());
+                int cursor = 0;
+
+                for (int ixx = 0; ixx < raw.length(); ixx++) {
+                    char c = raw.charAt(ixx);
+                    if (c >= '0' && c <= '9') {
+                        result.append(rendered.charAt(cursor++));
+                    } else {
+                        result.append(c);
+                    }
+                }
+
+                return result.toString();
+            }
+        }
+
+        private static long shifted(long value, long offset, long span, int digits, boolean leadingZero) {
+            long fake = Math.floorMod(value + offset, span);
+            if (!leadingZero && digits > 1 && fake < span / 10L) {
+                fake += span / 10L;
+            }
+
+            return fake;
+        }
+
+        private String shiftWide(int row, int index, String raw) {
+            long salt = mix(this.seed ^ row * 1315423911L ^ index);
+            StringBuilder result = new StringBuilder(raw.length());
+            int pos = 0;
+            boolean first = true;
+
+            for (int i = 0; i < raw.length(); i++) {
+                char c = raw.charAt(i);
+                if (c >= '0' && c <= '9') {
+                    int shift = (int)Long.remainderUnsigned(mix(salt + pos), 9L) + 1;
+                    int shown = (c - '0' + shift) % 10;
+                    if (first && shown == 0) {
+                        shown = shift;
+                    }
+
+                    first = false;
+                    result.append((char)(48 + shown));
+                    pos++;
+                } else {
+                    result.append(c);
+                }
+            }
+
+            return result.toString();
+        }
+
+        private static long pow10(int digits) {
+            long value = 1L;
+
+            for (int i = 0; i < digits; i++) {
+                value *= 10L;
+            }
+
+            return value;
+        }
+
+        private static long mix(long z) {
+            z = (z ^ z >>> 30) * -4658895280553007687L;
+            z = (z ^ z >>> 27) * -7723592293110705685L;
+            return z ^ z >>> 31;
+        }
+        private record Hit(FakeStatsEngine.Stat stat, boolean inNumber, int start, int end) {
+        }
+        private record Stat(Setting<String> value, String... markers) {
+        }
     }
 }

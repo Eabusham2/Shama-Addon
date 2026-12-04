@@ -16,6 +16,8 @@
     "CustomFovGameRendererMixin",
     "CustomFovOverlayMixin",
     "EntityLookMixin",
+    "FakeStatsScoreboardMixin",
+    "FakeStatsTabMixin",
     "HandModelHeldItemRendererMixin",
     "HiddenPlayersPacketMixin",
     "MouseScrollMixin",

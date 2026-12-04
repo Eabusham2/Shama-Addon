@@ -111,6 +111,8 @@ def check_settings(path, text):
         refs = len(re.findall(r"(?<![\w.])" + var + r"::get", text))
         # handed to a helper as an argument in any position
         passed = len(re.findall(r"[(,]\s*" + var + r"\s*[,)]", text))
+        # handed back from a method or a switch arm, e.g. case "Kills" -> kills;
+        passed += len(re.findall(r"(?:->|\breturn)\s*" + var + r"\s*;", text))
         # read through a reference to the module, e.g. module.strength.get() in a static helper
         qualified = len(re.findall(r"(?<![\w.])\w+\." + var + r"\.get\(\)", text))
         # a keybind setting does its work through the action it was built with
