@@ -18,6 +18,31 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ObjectIterator;
+import java.util.Arrays;
+import meteordevelopment.meteorclient.events.packets.PacketEvent;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
+import net.minecraft.network.packet.s2c.play.ChunkDataS2CPacket;
+import net.minecraft.network.packet.s2c.play.ChunkDeltaUpdateS2CPacket;
+import net.minecraft.network.packet.s2c.play.LightUpdateS2CPacket;
+import net.minecraft.util.math.BlockPos.Mutable;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.chunk.ChunkSection;
+import net.minecraft.world.chunk.PalettedContainer;
+import shama.addon.util.Bridge;
+import shama.addon.util.Geodes.AmethystLight;
+import shama.addon.util.Geodes.GeodeGlowScan;
+import shama.addon.util.Geodes.LevelUtil;
 
 /**
  * Geode Finder — marks amethyst so you can tell a farmed geode from an untouched one at a glance.
@@ -228,6 +253,25 @@ public class GeodeFinder extends Module {
     private final ArrayDeque<Queued> pending = new ArrayDeque<>();
     private java.util.concurrent.ExecutorService scanner;
 
+    public enum AbMethod {
+        Bypass("Bypass"), Light("Light"), ANBS_Scan("ANBS+ Scan");
+
+        private final String label;
+
+        AbMethod(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
+
+    private final SettingGroup sgAb = settings.createGroup("Amethyst bypass");
+    private final Setting<Boolean> amethystBypass = sgAb.add(new BoolSetting.Builder().name("amethyst-bypass").description("The old client's amethyst bypass: box amethyst geodes that anti-xray hides. Bypass reads the blocks the server still sends, Light reads the light amethyst gives off, and ANBS+ Scan clusters glowing cells.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.bypass.onEnable(); else this.bypass.onDisable(); } }).build());
+    private final Setting<AbMethod> abMethod = sgAb.add(new EnumSetting.Builder<AbMethod>().name("bypass-method").description("Bypass reads the blocks the server still sends; Light reads the light amethyst gives off; ANBS+ Scan clusters glowing cells.").defaultValue(AbMethod.Bypass).visible(amethystBypass::get).build());
+    private final Setting<Integer> abMinCells = sgAb.add(new IntSetting.Builder().name("bypass-min-cells").description("Fewest glowing cells for the ANBS+ scan to call it a geode.").defaultValue(12).range(1, 100).sliderRange(1, 100).visible(() -> amethystBypass.get() && (abMethod.get() == AbMethod.ANBS_Scan)).build());
+    private final Setting<Boolean> abTracer = sgAb.add(new BoolSetting.Builder().name("bypass-tracer").description("Draw a tracer to each geode found.").defaultValue(false).visible(amethystBypass::get).build());
+
+    private final AmethystBypass bypass = new AmethystBypass();
+    private final Bridge.Inbox bypassPackets = new Bridge.Inbox();
+
     public GeodeFinder() {
         super(shama.addon.ShamaAddon.HUNT, "geode-finder++",
             "Marks amethyst so you can tell a farmed geode from an untouched one — colour each crystal by how grown it is, or box the whole geode.");
@@ -235,6 +279,8 @@ public class GeodeFinder extends Module {
 
     @Override
     public void onActivate() {
+        bypassPackets.clear();
+        if (amethystBypass.get()) bypass.onEnable();
         byChunk.clear(); bounds.clear(); announced.clear(); lastSeen.clear(); geodeSizes.clear(); toastQueue.clear(); strippedLive.clear();
         synchronized (pending) { pending.clear(); }
         scanner = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
@@ -246,6 +292,8 @@ public class GeodeFinder extends Module {
 
     @Override
     public void onDeactivate() {
+        bypass.onDisable();
+        bypassPackets.clear();
         if (scanner != null) { scanner.shutdownNow(); scanner = null; }
         synchronized (pending) { pending.clear(); }
         byChunk.clear(); bounds.clear(); announced.clear(); lastSeen.clear(); geodeSizes.clear(); toastQueue.clear(); strippedLive.clear();
@@ -590,5 +638,353 @@ public class GeodeFinder extends Module {
         int biggest = 0;
         for (int v : geodeSizes.values()) biggest = Math.max(biggest, v);
         return biggest > 0 ? bounds.size() + " (largest " + biggest + ")" : Integer.toString(bounds.size());
+    }
+
+    @EventHandler
+    private void onBypassPreTick(TickEvent.Pre event) {
+        bypassPackets.drain(packet -> {
+            if (amethystBypass.get()) bypass.onPacketApplied(packet);
+        });
+    }
+
+    @EventHandler
+    private void onBypassTick(TickEvent.Post event) {
+        if (amethystBypass.get()) bypass.onTick();
+    }
+
+    @EventHandler
+    private void onBypassPacket(PacketEvent.Receive event) {
+        if (amethystBypass.get()) bypassPackets.offer(event.packet);
+    }
+
+    @EventHandler
+    private void onBypassRender(Render3DEvent event) {
+        if (amethystBypass.get()) bypass.onRender3D(event);
+    }
+
+    /** Amethyst bypass: the old client's amethyst bypass. Finds amethyst geodes that anti-xray hides, from the blocks the server still sends, from the light amethyst gives off, or with a cell scan, inside the performance++ budget. */
+    private final class AmethystBypass {
+        private static final int COLOR = -3636481;
+        private static final float LINE_WIDTH = 1.5F;
+        private static final int RESCAN_TICKS = 20;
+        private static final long BUDGET_NANOS = 2000000L;
+        private static final String ANBS_SCAN = "ANBS+ Scan";
+        private static final int MAX_GLOW_MARKS = 200;
+        private static final int FULL_REFRESH_TICKS = 600;
+
+        private final ArrayDeque<ChunkPos> queue = new ArrayDeque<>();
+        private final LongOpenHashSet found = new LongOpenHashSet();
+        private final LongOpenHashSet bypassScanned = new LongOpenHashSet();
+        private final Long2ObjectOpenHashMap<BlockPos> bypassMarkers = new Long2ObjectOpenHashMap();
+        private final Long2ObjectOpenHashMap<long[]> chunkHits = new Long2ObjectOpenHashMap();
+        private final LongOpenHashSet lightScanned = new LongOpenHashSet();
+        private final LongOpenHashSet chunkFound = new LongOpenHashSet();
+        private boolean hitsChanged;
+        private int sinceRefresh;
+        private final GeodeGlowScan glow = new GeodeGlowScan();
+        private final LongArrayList glowCells = new LongArrayList();
+        private long[] hits = new long[0];
+        private int tick;
+        void onEnable() {
+            this.restart();
+        }
+        void onDisable() {
+            this.restart();
+        }
+
+        void restart() {
+            this.queue.clear();
+            this.found.clear();
+            this.bypassScanned.clear();
+            this.bypassMarkers.clear();
+            this.chunkHits.clear();
+            this.lightScanned.clear();
+            this.hitsChanged = false;
+            this.sinceRefresh = 0;
+            this.hits = new long[0];
+            this.tick = 0;
+        }
+        void onTick() {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            ClientWorld level = mc.world;
+            if (level != null && mc.player != null) {
+                boolean bypass = (abMethod.get() == AbMethod.Bypass);
+                if (this.queue.isEmpty()) {
+                    if (++this.tick < 20) {
+                        return;
+                    }
+
+                    this.tick = 0;
+                    ChunkPos center = mc.player.getChunkPos();
+                    int radius = mc.options.getViewDistance().getValue();
+                    if (bypass) {
+                        this.bypassScanned
+                            .removeIf(keyx -> !inRange(keyx, center, radius) || !LevelUtil.isLoaded(level, ChunkPos.getPackedX(keyx), ChunkPos.getPackedZ(keyx)));
+                        this.bypassMarkers.keySet().removeIf(keyx -> !this.bypassScanned.contains(keyx));
+
+                        for (int x = center.x - radius; x <= center.x + radius; x++) {
+                            for (int z = center.z - radius; z <= center.z + radius; z++) {
+                                long key = ChunkPos.toLong(x, z);
+                                if (LevelUtil.isLoaded(level, x, z) && !this.bypassScanned.contains(key)) {
+                                    this.queue.add(new ChunkPos(x, z));
+                                }
+                            }
+                        }
+                    } else {
+                        if (++this.sinceRefresh * 20 >= 600) {
+                            this.sinceRefresh = 0;
+                            this.lightScanned.clear();
+                        }
+
+                        this.hitsChanged = this.hitsChanged
+                            | this.chunkHits
+                                .keySet()
+                                .removeIf(
+                                    keyx -> !inRange(keyx, center, radius) || !LevelUtil.isLoaded(level, ChunkPos.getPackedX(keyx), ChunkPos.getPackedZ(keyx))
+                                );
+                        this.lightScanned.removeIf(keyx -> !inRange(keyx, center, radius));
+
+                        for (int x = center.x - radius; x <= center.x + radius; x++) {
+                            for (int zx = center.z - radius; zx <= center.z + radius; zx++) {
+                                if (LevelUtil.isLoaded(level, x, zx) && !this.lightScanned.contains(ChunkPos.toLong(x, zx))) {
+                                    this.queue.add(new ChunkPos(x, zx));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                boolean optimized = Performance.optimizationsEnabled();
+                long started = System.nanoTime();
+                long deadline = optimized ? Performance.PerformanceBudget.acquire(2000000L) : started + 2000000L;
+
+                while (!this.queue.isEmpty() && System.nanoTime() < deadline) {
+                    ChunkPos pos = this.queue.poll();
+                    if (LevelUtil.isLoaded(level, pos.x, pos.z)) {
+                        WorldChunk chunk = level.getChunk(pos.x, pos.z);
+                        if (bypass) {
+                            collectPaletteLeak(chunk, this.bypassMarkers);
+                            this.bypassScanned.add(pos.toLong());
+                        } else {
+                            this.chunkFound.clear();
+                            if ((abMethod.get() == AbMethod.ANBS_Scan)) {
+                                this.collectGlow(level, chunk, this.chunkFound);
+                            } else {
+                                AmethystLight.scanSources(level, chunk, (packed, light) -> this.chunkFound.add(packed));
+                            }
+
+                            long key = pos.toLong();
+                            long[] previous = (long[])this.chunkHits.get(key);
+                            long[] now = this.chunkFound.toLongArray();
+                            if (previous != null && now.length < previous.length) {
+                                this.lightScanned.add(key);
+                            } else {
+                                if (now.length == 0) {
+                                    if (this.chunkHits.remove(key) != null) {
+                                        this.hitsChanged = true;
+                                    }
+                                } else if (previous == null || !Arrays.equals(previous, now)) {
+                                    this.chunkHits.put(key, now);
+                                    this.hitsChanged = true;
+                                }
+
+                                this.lightScanned.add(key);
+                            }
+                        }
+                    }
+                }
+
+                if (optimized) {
+                    Performance.PerformanceBudget.record(started);
+                }
+
+                if (bypass) {
+                    if (this.queue.isEmpty()) {
+                        this.hits = markersToLongArray(this.bypassMarkers);
+                    }
+                } else if (this.hitsChanged) {
+                    this.hitsChanged = false;
+                    this.found.clear();
+                    ObjectIterator var22 = this.chunkHits.values().iterator();
+
+                    while (var22.hasNext()) {
+                        long[] chunkMarks = (long[])var22.next();
+
+                        for (long mark : chunkMarks) {
+                            this.found.add(mark);
+                        }
+                    }
+
+                    this.hits = this.found.toLongArray();
+                }
+            }
+        }
+
+        private void collectGlow(ClientWorld level, WorldChunk chunk, LongOpenHashSet out) {
+            this.glowCells.clear();
+            if (this.glow.scan(level, chunk, this.glowCells::add) >= abMinCells.get().intValue()) {
+                int marks = Math.min(this.glowCells.size(), 200);
+
+                for (int i = 0; i < marks; i++) {
+                    out.add(this.glowCells.getLong(i));
+                }
+            }
+        }
+
+        private static boolean inRange(long chunkKey, ChunkPos center, int radius) {
+            int x = ChunkPos.getPackedX(chunkKey);
+            int z = ChunkPos.getPackedZ(chunkKey);
+            return Math.abs(x - center.x) <= radius && Math.abs(z - center.z) <= radius;
+        }
+
+        private static long[] markersToLongArray(Long2ObjectOpenHashMap<BlockPos> markers) {
+            long[] out = new long[markers.size()];
+            int i = 0;
+            ObjectIterator var3 = markers.values().iterator();
+
+            while (var3.hasNext()) {
+                BlockPos marker = (BlockPos)var3.next();
+                out[i++] = marker.asLong();
+            }
+
+            return out;
+        }
+        void onPacketApplied(net.minecraft.network.packet.Packet<?> incoming) {
+            if (!(abMethod.get() == AbMethod.Bypass)) {
+                if (incoming instanceof ChunkDataS2CPacket chunk) {
+                    this.dirtyAround(chunk.getChunkX(), chunk.getChunkZ());
+                } else if (incoming instanceof LightUpdateS2CPacket light) {
+                    this.dirtyAround(light.getChunkX(), light.getChunkZ());
+                } else if (incoming instanceof BlockUpdateS2CPacket update) {
+                    this.dirtyAround(update.getPos().getX() >> 4, update.getPos().getZ() >> 4);
+                } else if (incoming instanceof ChunkDeltaUpdateS2CPacket sectionUpdate) {
+                    sectionUpdate.visitUpdates((pos, state) -> this.dirtyAround(pos.getX() >> 4, pos.getZ() >> 4));
+                }
+            } else {
+                if (incoming instanceof ChunkDataS2CPacket chunk) {
+                    this.dirtyBypassChunk(chunk.getChunkX(), chunk.getChunkZ());
+                } else if (incoming instanceof BlockUpdateS2CPacket update) {
+                    this.dirtyBypassChunk(update.getPos().getX() >> 4, update.getPos().getZ() >> 4);
+                } else if (incoming instanceof ChunkDeltaUpdateS2CPacket sectionUpdate) {
+                    sectionUpdate.visitUpdates((pos, state) -> this.dirtyBypassChunk(pos.getX() >> 4, pos.getZ() >> 4));
+                }
+            }
+        }
+
+        private void dirtyAround(int chunkX, int chunkZ) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    this.lightScanned.remove(ChunkPos.toLong(chunkX + dx, chunkZ + dz));
+                }
+            }
+        }
+
+        private void dirtyBypassChunk(int chunkX, int chunkZ) {
+            long key = ChunkPos.toLong(chunkX, chunkZ);
+            if (this.bypassScanned.remove(key)) {
+                this.bypassMarkers.remove(key);
+            }
+        }
+
+        private static void collectPaletteLeak(WorldChunk chunk, Long2ObjectOpenHashMap<BlockPos> out) {
+            ChunkSection[] sections = chunk.getSectionArray();
+            int minSectionY = chunk.getBottomSectionCoord();
+            ChunkPos pos = chunk.getPos();
+
+            for (int i = 0; i < sections.length; i++) {
+                ChunkSection section = sections[i];
+                if (section != null) {
+                    PalettedContainer<BlockState> states = section.getBlockStateContainer();
+                    if (!states.hasAny(state -> false) && states.hasAny(AmethystBypass::isBud)) {
+                        int baseY = (minSectionY + i) * 16;
+                        BlockPos marker = pickMarker(chunk, section, baseY, pos);
+                        out.put(pos.toLong(), marker != null ? marker : new BlockPos(pos.getStartX() + 8, baseY + 8, pos.getStartZ() + 8));
+                        return;
+                    }
+                }
+            }
+        }
+
+        private static BlockPos pickMarker(WorldChunk chunk, ChunkSection section, int baseY, ChunkPos pos) {
+            Mutable neighbour = new Mutable();
+            BlockPos best = null;
+            int bestScore = Integer.MAX_VALUE;
+
+            for (int y = 0; y < 16; y++) {
+                int worldY = baseY + y;
+
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        if (section.getBlockState(x, y, z).isAir()) {
+                            int worldX = pos.getStartX() + x;
+                            int worldZ = pos.getStartZ() + z;
+                            boolean touchesGeode = false;
+
+                            for (Direction direction : Direction.values()) {
+                                int nx = worldX + direction.getOffsetX();
+                                int nz = worldZ + direction.getOffsetZ();
+                                if (nx >> 4 == pos.x && nz >> 4 == pos.z) {
+                                    neighbour.set(nx, worldY + direction.getOffsetY(), nz);
+                                    Block block = chunk.getBlockState(neighbour).getBlock();
+                                    if (block == Blocks.AMETHYST_BLOCK || block == Blocks.BUDDING_AMETHYST) {
+                                        touchesGeode = true;
+                                        break;
+                                    }
+                                }
+                            }
+
+                            if (touchesGeode) {
+                                int score = scatter(worldX, worldY, worldZ);
+                                if (score < bestScore) {
+                                    bestScore = score;
+                                    best = new BlockPos(worldX, worldY, worldZ);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            return best;
+        }
+
+        static int scatter(int x, int y, int z) {
+            long h = x * -7046029254386353131L ^ y * -4417276706812531889L ^ z * 1609587929392839161L;
+            h ^= h >>> 29;
+            h *= -4658895280553007687L;
+            h ^= h >>> 32;
+            return Math.floorMod(h, 100);
+        }
+
+        private static boolean isBud(BlockState state) {
+            Block block = state.getBlock();
+            return block == Blocks.SMALL_AMETHYST_BUD || block == Blocks.MEDIUM_AMETHYST_BUD || block == Blocks.LARGE_AMETHYST_BUD;
+        }
+
+        private static boolean isGeode(BlockState state) {
+            return state.isOf(Blocks.AMETHYST_BLOCK) || state.isOf(Blocks.BUDDING_AMETHYST);
+        }
+        void onRender3D(meteordevelopment.meteorclient.events.render.Render3DEvent event) {
+            ClientWorld level = MinecraftClient.getInstance().world;
+            long[] current = this.hits;
+            if (level != null && current.length != 0) {
+                meteordevelopment.meteorclient.utils.render.color.Color side = new meteordevelopment.meteorclient.utils.render.color.Color(-3636481);
+                meteordevelopment.meteorclient.utils.render.color.Color line = new meteordevelopment.meteorclient.utils.render.color.Color(-3636481);
+                boolean drawTracers = abTracer.get();
+
+                for (long packed : current) {
+                    BlockPos pos = BlockPos.fromLong(packed);
+                    if (LevelUtil.isLoaded(level, pos.getX() >> 4, pos.getZ() >> 4)) {
+                        Box box = new Box(pos);
+                        event.renderer.box(box, side, line, meteordevelopment.meteorclient.renderer.ShapeMode.Both, 0);
+
+                        if (drawTracers) {
+                            Vec3d to = Vec3d.ofCenter(pos);
+                            event.renderer.line(meteordevelopment.meteorclient.utils.render.RenderUtils.center.x, meteordevelopment.meteorclient.utils.render.RenderUtils.center.y, meteordevelopment.meteorclient.utils.render.RenderUtils.center.z, to.x, to.y, to.z, line);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
