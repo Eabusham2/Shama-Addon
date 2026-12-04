@@ -5,6 +5,10 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
   "client": [
+    "AccessorCombatMinecraft",
+    "AccessorLocalPlayer",
+    "AccessorMovementClientInput",
+    "AccessorTriggerbotKeyMapping",
     "AttackCooldownMixin",
     "BangAnimCollisionMixin",
     "BangInputMixin",
@@ -20,6 +24,10 @@
     "ItemCooldownMixin",
     "LivingEntityAccessor",
     "PlayerMoveC2SPacketMixin",
+    "PvpClientMixin",
+    "PvpInteractionManagerMixin",
+    "PvpKeyboardInputMixin",
+    "PvpPlayerMixin",
     "RarityFilterPlacementModifierAccessor"
   ],
   "injectors": {

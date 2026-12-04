@@ -6,10 +6,16 @@
   "mixins": [],
   "client": [
     "CameraMixin",
+    "CameraTweaksGameRendererMixin",
     "ChatHudMixin",
     "EntityLookMixin",
     "MouseScrollMixin",
-    "RenderTickCounterMixin"
+    "RenderTickCounterMixin",
+    "TranslationGuardAnvilScreenMixin",
+    "TranslationGuardClientLanguageMixin",
+    "TranslationGuardKeybindMixin",
+    "TranslationGuardLanguageMixin",
+    "TranslationGuardSignEditScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 0

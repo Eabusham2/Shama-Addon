@@ -129,7 +129,7 @@ what the server already sent you.
 - **auto-log++** — Auto-disconnect at low health or when a player approaches.
 - **bombaura++** — Auto anchor/bed aura (place, charge, detonate on nearby enemies).
 - **bow-aimbot++** — Auto-aims your bow at the nearest target while drawing.
-- **combat-extras++** — Bow-spam / auto-exp / d-tap.
+- **combat-extras++** — Small combat helpers, each with its own switch: bow-spam, auto-exp and d-tap; friend guard (holds back any hit or spear stab on a friend); hover totem (with a container open, the totem under your cursor goes to your offhand); jump reset (jumps the tick knockback lands); and knockback delay (risky; takes some hits' knockback a random moment late).
 - **combat-macros++** — Anchor / wind-pearl combo macros on a keybind.
 - **crystal-aura++** — Places and blows end crystals for you. Also carries the helpers: crystals you hit vanish on your client straight away so you can chain into the next one, and the best spot to place is highlighted. Turn place and break off to use it as helpers only.
 - **crystal-optim++** — Makes crystals you hit vanish on your client straight away so you can chain into the next one, and highlights the best spot to place.
@@ -156,7 +156,7 @@ what the server already sent you.
 - **freecam++** — Smooth free-flying detached camera with pathing / rotate / sneak options.
 - **jumps++** — High / long / air / auto jump in one module.
 - **mirror++** — Copies another player's movement so a teammate can take you somewhere while you're away: walks the path they walked, jumps, sneaks, looks and flies with them, opening your elytra, firing a rocket and throwing a pearl only where they did, and gets on and off boats, minecarts, horses, camels, pigs, striders and happy ghasts when they do — in their seat if there's a free one, otherwise a free one nearby or your own boat or minecart, picked back up if they pick up theirs. `.mirror <player>` stays with them; `.shadow <player> [seconds]` follows the same path a set time behind; Baritone walks you back to them when you fall too far behind, without breaking or placing anything. Press a movement key to take over; `.mirror stop` ends it.
-- **movement-extras++** — GUI-move / entity-control / slippy / reverse-step in one module.
+- **movement-extras++** — GUI-move / entity-control / slippy / reverse-step in one module, plus air stuck (risky; freezes you in place, even mid-air, on a key of your choice) and anti trap (removes the armor stands and chest minecarts used to box players in).
 - **noclip++** — Lets you move freely through blocks. Works where the server doesn't correct your position (own worlds and lenient servers).
 - **reverse-step++** — Fall down small ledges instantly.
 - **snap-tap++** — When you hold two opposite movement keys at once, the most recently pressed one wins instead of both cancelling out.
@@ -204,8 +204,8 @@ what the server already sent you.
 - **anti-afk++** — Periodic actions to prevent AFK kicks.
 - **bang++** — Hover behind or in front of a player and swing to touch them. Normal mode locks on; Legit mode walks there first with Baritone.
 - **book-bot++** — Writes the held writable book with your text.
-- **bypass++** — Small client-side tweaks that make other modules look more legitimate to anti-cheats.
-- **camera-tweaks++** — Custom FOV and view-bob overrides.
+- **bypass++** — Small client-side tweaks that make other modules look more legitimate to anti-cheats: smoothed and slightly noisy rotations, delays in command macros varied so they don't run like clockwork, and a translation guard — when a server makes your client fill in a sign or anvil name to fish for mod translation keys, Meteor's and Shama's own keys come back untranslated.
+- **camera-tweaks++** — Custom FOV and view-bob overrides, motion blur when you turn, and colour grading (vibrance, contrast, brightness, warmth and a vignette).
 - **chat-extras++** — Chat spam + proximity message-aura.
 - **fake-visuals++** — Client-side fakes for screenshots — a pay receipt that never sends, and a sidebar of your own invention.
 - **force-commands++** — Give yourself operator permissions so all commands work even with cheats off. Works where you have that authority (your own worlds and servers that allow it).
@@ -213,7 +213,7 @@ what the server already sent you.
 - **hostile-esp++** — ESP for hostile mobs with an optional tracer.
 - **item-highlight++** — Highlights dropped items on the ground.
 - **lag-detector++** — Finds places the server is struggling — a farm, a stash full of hoppers, or anything else eating server time. Watches server tick rate, your own framerate, and how bad the worst frames get.
-- **notifiers++** — Rain + low-durability chat alerts.
+- **notifiers++** — Rain + low-durability chat alerts, and a low health warning: the screen edges glow in time with a heartbeat that speeds up as your health drops.
 - **packet-logger++** — Lists the network packets going past in chat — a debug tool for seeing what the server is actually sending.
 - **ping-spoofer++** — Raises your measured ping by delaying KeepAlive packets, or delays all packets for fake lag.
 - **swarm++** — Coordinate your own alt accounts (host/worker) over a port you control.

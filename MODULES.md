@@ -1846,7 +1846,7 @@ Auto-aims your bow at the nearest target while drawing.
 
 ### combat-extras++
 
-Bow-spam / auto-exp / d-tap.
+Small combat helpers: bow-spam, auto-exp, d-tap, friend guard, hover totem, jump reset and knockback delay.
 
 **General**
 
@@ -1856,6 +1856,46 @@ Bow-spam / auto-exp / d-tap.
   Automatically throw XP bottles.
 - `d-tap` — *default `false`*  
   Double-tap to trigger.
+
+**Friend guard**
+
+- `friend-guard` — *default `false`*  
+  Stops you from hitting players on your friends list, including spear stabs.
+- `friend-guard-hint` — *default `true`, hidden until enabled*  
+  Say on the action bar when a hit on a friend was held back.
+
+**Hover totem**
+
+- `hover-totem` — *default `false`*  
+  With any container open, swaps the totem under your cursor into your offhand.
+- `hotbar-refill` — *default `false`, hidden until enabled*  
+  Once the offhand already holds a totem, put hovered totems into a hotbar slot instead.
+- `hotbar-slot` — *default `1`, hidden until enabled*  
+  Hotbar slot (1-9) that hotbar refill fills.
+
+**Jump reset**
+
+- `jump-reset` — *default `false`*  
+  Jumps on the tick knockback lands to take less of it. Only while you sprint forward on the ground.
+
+**Knockback delay**
+
+- `knockback-delay (risky)` — *default `false`*  
+  Takes some hits' knockback a random moment late: a little in the air, longer on the ground. Delayed knockback is something anti-cheats look for.
+- `kb-chance` — *default `40`, hidden until enabled*  
+  Chance a hit's knockback is delayed (%).
+- `kb-air-min` — *default `50`, hidden until enabled*  
+  Shortest delay while in the air (ms).
+- `kb-air-max` — *default `100`, hidden until enabled*  
+  Longest delay while in the air (ms).
+- `kb-ground-min` — *default `200`, hidden until enabled*  
+  Shortest delay while on the ground (ms).
+- `kb-ground-max` — *default `250`, hidden until enabled*  
+  Longest delay while on the ground (ms).
+- `kb-not-in-water` — *default `false`, hidden until enabled*  
+  Never delay knockback while you are in water.
+- `kb-only-near-enemies` — *default `true`, hidden until enabled*  
+  Only delay knockback with an enemy player within 6 blocks.
 
 
 ### combat-macros++
@@ -2288,7 +2328,7 @@ Copy another player — with them, or a set time behind along their path — wal
 
 ### movement-extras++
 
-GUI-move / entity-control / slippy / reverse-step in one module.
+GUI-move / entity-control / slippy / reverse-step / air stuck / anti trap in one module.
 
 **General**
 
@@ -2302,6 +2342,26 @@ GUI-move / entity-control / slippy / reverse-step in one module.
   How slippery movement is.
 - `reverse-step` — *default `false`*  
   Step down off edges smoothly instead of falling.
+
+**Air stuck**
+
+- `air-stuck (risky)` — *default `false`*  
+  Freezes you in place, even mid-air: no movement and no movement packets go out. Servers notice a player that stops sending them.
+- `air-stuck-key` — *default `Keybind.none()`*  
+  Key that turns air stuck on and off while this module is on.
+
+**Anti trap**
+
+- `anti-trap` — *default `false`*  
+  Lets you escape from armor stands and chest minecarts by removing them on your side.
+- `remove-existing` — *default `true`, hidden until enabled*  
+  Clear the ones already around you when anti trap turns on.
+- `prevent-spawn` — *default `true`, hidden until enabled*  
+  Remove new ones the moment they appear.
+- `armor-stands` — *default `true`, hidden until enabled*  
+  Treat armor stands as traps.
+- `chest-minecarts` — *default `true`, hidden until enabled*  
+  Treat chest minecarts as traps.
 
 
 ### noclip++
@@ -2983,10 +3043,20 @@ Small client-side tweaks that make other modules look more legitimate to anti-ch
 - `noise-amount` — *default `1.0`, hidden until enabled*  
   How much wobble to add, in degrees (keep it small — 0.5 to 2 feels natural).
 
+**Timing**
+
+- `macro-timing-jitter` — *default `true`*  
+  Vary the fixed delays of command macros (chunk-reloader++, anti-afk++) by up to a fifth either way, so they don't run like clockwork.
+
+**Translation guard**
+
+- `translation-guard` — *default `true`*  
+  When a server makes your client fill in a sign or anvil name, keep Meteor's and Shama's own translation keys and key names untranslated, so the server can't use them to tell these mods are installed.
+
 
 ### camera-tweaks++
 
-Custom FOV and view-bob overrides.
+Custom FOV, view-bob, motion blur and colour grading.
 
 **General**
 
@@ -2996,6 +3066,28 @@ Custom FOV and view-bob overrides.
   The field-of-view value to force.
 - `no-view-bob` — *default `false`*  
   Disable view bobbing.
+
+**Motion blur**
+
+- `motion-blur` — *default `false`*  
+  Adds motion blur when you turn.
+- `blur-strength` — *default `50`, hidden until enabled*  
+  How much of the last frame is kept (%).
+
+**Color grading**
+
+- `color-grading` — *default `false`*  
+  Adds colour, contrast and a vignette to the world.
+- `vibrance` — *default `35`, hidden until enabled*  
+  Boosts dull colours more than already-bright ones.
+- `contrast` — *default `8`, hidden until enabled*  
+  Pushes darks darker and lights lighter.
+- `brightness` — *default `3`, hidden until enabled*  
+  Overall exposure.
+- `warmth` — *default `15`, hidden until enabled*  
+  Positive is warmer (orange), negative is cooler (blue).
+- `vignette` — *default `30`, hidden until enabled*  
+  Darkens the corners of the screen.
 
 
 ### chat-extras++
@@ -3191,7 +3283,11 @@ Finds places the server is struggling — a farm, a stash full of hoppers, or an
 
 ### notifiers++
 
-Rain + low-durability chat alerts.
+Rain + low-durability chat alerts, and a low health warning on the screen edges.
+
+**Modes** — Heartbeat, Breath, Steady
+
+**Modes** — Theme, Manual
 
 **General**
 
@@ -3201,6 +3297,29 @@ Rain + low-durability chat alerts.
   Warn when a tool is nearly broken.
 - `durability-threshold` — *default `20`, hidden until enabled*  
   Warn once durability drops below this.
+
+**Low health warning**
+
+- `low-health-warning` — *default `false`*  
+  Flashes the screen edges when your health is low.
+- `warn-below` — *default `7`, hidden until enabled*  
+  Start warning below this much health (2 = one heart).
+- `count-absorption` — *default `true`, hidden until enabled*  
+  Count golden-apple absorption hearts as health.
+- `pulse` — *default `Pulse.Heartbeat`, hidden until enabled*  
+  How the glow beats: a double heartbeat, a slow breath, or steady.
+- `intensity` — *default `0.7`, hidden until enabled*  
+  How strong the glow is.
+- `reach` — *default `0.16`, hidden until enabled*  
+  How far in from the edges the glow reaches, as a share of the screen.
+- `edge-line` — *default `true`, hidden until enabled*  
+  Draw a thin bright line along the screen edge as well.
+- `color` — *default `GlowColor.Theme`, hidden until enabled*  
+  Theme uses Meteor's accent colour; Manual uses the colours below.
+- `glow-color` — *default `rgba(0x34, 0x78, 0xF6)`, hidden until enabled*  
+  Colour of the edge glow.
+- `edge-color` — *default `rgba(0xA9, 0xC8, 0xFF)`, hidden until enabled*  
+  Colour of the edge line.
 
 
 ### packet-logger++

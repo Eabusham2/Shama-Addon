@@ -110,7 +110,11 @@ def check_settings(path, text):
         reads = len(re.findall(r"(?<![\w.])" + var + r"\.get\(\)", text))
         refs = len(re.findall(r"(?<![\w.])" + var + r"::get", text))
         passed = len(re.findall(r"\(\s*" + var + r"\s*[,)]", text))
-        if reads - inside + refs + passed < 1:
+        # read through a reference to the module, e.g. module.strength.get() in a static helper
+        qualified = len(re.findall(r"(?<![\w.])\w+\." + var + r"\.get\(\)", text))
+        # a keybind setting does its work through the action it was built with
+        acts = 1 if ".action(" in m.group(0) else 0
+        if reads - inside + refs + passed + qualified + acts < 1:
             note("DEAD", name, f"{var} is never read")
 
     # Meteor cannot tell two settings with the same name apart

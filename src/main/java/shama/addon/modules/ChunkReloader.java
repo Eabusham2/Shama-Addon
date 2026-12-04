@@ -52,7 +52,7 @@ public class ChunkReloader extends Module {
     }
     @Override public void onDeactivate() { phase = Phase.IDLE; ticksRemaining = 0; }
 
-    private int getDelay() { return delayTicks.get() + getJitter(); }
+    private int getDelay() { return Bypass.macroDelay(delayTicks.get()) + getJitter(); }
     private int getJitter() { return randomJitter.get() > 0 ? (int) (Math.random() * randomJitter.get()) : 0; }
 
     @EventHandler
@@ -68,7 +68,7 @@ public class ChunkReloader extends Module {
                 if (chatFeedback.get()) info("§aRTP sequence complete! §7(cycle #%d)", cycleCount);
                 doClientReload();
                 if (!autoDisable.get() && loop.get()) {
-                    phase = Phase.CMD1; ticksRemaining = loopCooldown.get() + getJitter();
+                    phase = Phase.CMD1; ticksRemaining = Bypass.macroDelay(loopCooldown.get()) + getJitter();
                     if (chatFeedback.get()) info("§7Looping in %.1f seconds...", ticksRemaining / 20.0);
                 } else toggle();
             }

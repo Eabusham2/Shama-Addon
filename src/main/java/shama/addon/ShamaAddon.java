@@ -250,6 +250,8 @@ public class ShamaAddon extends MeteorAddon {
         Modules.get().add(new NbtAdder());
         Modules.get().add(new Timer());
 
+        meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.pvp.Pvp.Hooks.INSTANCE);
+
         Commands.add(new NbtCommand());
         Commands.add(new BnbtCommand());
         Commands.add(BangCommand.INSTANCE);

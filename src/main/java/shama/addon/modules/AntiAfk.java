@@ -19,6 +19,8 @@ public class AntiAfk extends Module {
     private final Setting<Integer> delay = sg.add(new IntSetting.Builder().name("delay").description("Ticks between actions.").defaultValue(20).min(1).max(200).sliderRange(1, 100).build());
 
     private int tick;
+
+    private int wait;
     private boolean strafeSide;
 
     public AntiAfk() { super(shama.addon.ShamaAddon.MISC, "anti-afk++", "Periodic actions to prevent AFK kicks."); }
@@ -29,7 +31,8 @@ public class AntiAfk extends Module {
 
         if (spin.get()) mc.player.setYaw(mc.player.getYaw() + spinSpeed.get());
 
-        if (tick++ % Math.max(1, delay.get()) != 0) return;
+        if (wait-- > 0) return;
+        wait = Bypass.macroDelay(Math.max(1, delay.get())) - 1;
 
         if (jump.get() && mc.player.isOnGround()) mc.options.jumpKey.setPressed(true);
         else mc.options.jumpKey.setPressed(false);
