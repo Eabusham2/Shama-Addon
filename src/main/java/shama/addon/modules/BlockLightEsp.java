@@ -21,6 +21,26 @@ import java.util.Set;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.ArrayDeque;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map.Entry;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.util.math.BlockPos.Mutable;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.ChunkSectionPos;
+import net.minecraft.world.chunk.ChunkNibbleArray;
+import net.minecraft.world.chunk.light.ChunkLightingView;
+import net.minecraft.world.chunk.light.LightingProvider;
 
 /**
  * Block Light ESP++ — colors nearby blocks by light level on a grey-to-yellow gradient:
@@ -77,10 +97,19 @@ public class BlockLightEsp extends Module {
     private final Map<Long, Integer> lit = new ConcurrentHashMap<>();
     private int tick;
 
+    private final SettingGroup sgUl = settings.createGroup("Underground light");
+    private final Setting<Boolean> undergroundLight = sgUl.add(new BoolSetting.Builder().name("underground-light").description("The old client's light debug: box every block lit by artificial light underground around you, brighter for stronger light, skipping the faint glow around natural light sources.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.light.onEnable(); else this.light.onDisable(); } }).build());
+    private final Setting<Integer> ulSRadius = sgUl.add(new IntSetting.Builder().name("underground-radius").description("Chunks around you to scan.").defaultValue(8).range(1, 16).sliderRange(1, 16).visible(undergroundLight::get).onChanged(v -> this.light.resetScan()).build());
+    private final Setting<Integer> ulSMinLight = sgUl.add(new IntSetting.Builder().name("underground-min-light").description("Weakest light level to box.").defaultValue(5).range(1, 15).sliderRange(1, 15).visible(undergroundLight::get).onChanged(v -> this.light.resetScan()).build());
+    private final Setting<Boolean> ulSDenoise = sgUl.add(new BoolSetting.Builder().name("underground-denoise").description("Skip the faint edges of each light pool so only real sources stand out.").defaultValue(true).visible(undergroundLight::get).onChanged(v -> this.light.resetScan()).build());
+    private final Setting<SettingColor> ulSColor = sgUl.add(new ColorSetting.Builder().name("underground-color").description("Colour of the dimmest boxes; stronger light fades toward white.").defaultValue(new SettingColor(255, 204, 0, 128)).visible(undergroundLight::get).build());
+
+    private final UndergroundLight light = new UndergroundLight();
+
     public BlockLightEsp() { super(shama.addon.ShamaAddon.HUNT, "light-debug++", "Everything to do with light in one place: lit blocks and light sources, where mobs can spawn, and a base finder (dark-chunks) that flags chunks with any block light deep underground — a lit, carved-out space where the ground should be pitch black."); }
 
-    @Override public void onActivate() { lit.clear(); crosses.clear(); darkFlagged.clear(); }
-    @Override public void onDeactivate() { lit.clear(); crosses.clear(); darkFlagged.clear(); }
+    @Override public void onActivate() { lit.clear(); crosses.clear(); darkFlagged.clear(); if (undergroundLight.get()) light.onEnable(); }
+    @Override public void onDeactivate() { lit.clear(); crosses.clear(); darkFlagged.clear(); light.onDisable(); }
 
     private int lightAt(BlockPos pos) {
         return switch (lightMode.get()) {
@@ -196,4 +225,335 @@ public class BlockLightEsp extends Module {
     }
 
     @Override public String getInfoString() { return lit.isEmpty() ? null : lit.size() + " lit"; }
+
+    @EventHandler
+    private void onUndergroundTick(TickEvent.Pre event) {
+        if (undergroundLight.get()) light.onTick();
+    }
+
+    @EventHandler
+    private void onUndergroundRender(Render3DEvent event) {
+        if (undergroundLight.get()) light.onRender3D(event);
+    }
+
+    /** Underground light: the old client's light debug. Snapshots the block light around you on a worker thread and boxes artificial light underground, brighter boxes for stronger light, with a denoise pass for natural glow. */
+    private final class UndergroundLight {
+        private static final long SCAN_COOLDOWN_MS = 1000L;
+        private static final int MAX_BOXES = 12000;
+        private static final float LINE_WIDTH = 1.5F;
+        private final SessionWorker<Map<Integer, List<Box>>> worker = new SessionWorker<>("Shama-Light");
+        private ClientWorld sessionLevel;
+        private LightSnapshot collecting;
+        private long lastScanTime;
+        private Map<Integer, List<Box>> renderData = Map.of();
+        void onEnable() {
+            this.resetScan();
+        }
+        void onDisable() {
+            this.resetScan();
+        }
+
+        void resetScan() {
+            this.worker.close();
+            this.sessionLevel = null;
+            this.collecting = null;
+            this.renderData = Map.of();
+            this.lastScanTime = 0L;
+        }
+        void onTick() {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (this.sessionLevel != mc.world) {
+                this.resetScan();
+                this.sessionLevel = mc.world;
+            }
+
+            if (mc.world != null && mc.player != null) {
+                this.worker.poll(result -> this.renderData = result);
+                if (!this.worker.busy()) {
+                    long now = System.currentTimeMillis();
+                    if (this.collecting == null) {
+                        if (now - this.lastScanTime < 1000L) {
+                            return;
+                        }
+
+                        this.collecting = new LightSnapshot(mc.player.getChunkPos(), clampInt(ulSRadius.get().intValue(), 1, 16), clampInt(ulSMinLight.get().intValue(), 1, 15));
+                    }
+
+                    if (this.collecting.collect(mc.world)) {
+                        Map<BlockPos, Integer> hits = this.collecting.hits();
+                        boolean denoise = this.isDenoise();
+                        int minLight = clampInt(ulSMinLight.get().intValue(), 1, 15);
+                        this.collecting = null;
+                        this.lastScanTime = now;
+                        this.worker.submit(() -> buildBoxes(hits, denoise, minLight));
+                    }
+                }
+            }
+        }
+
+        static Map<Integer, List<Box>> buildBoxes(Map<BlockPos, Integer> hits, boolean denoise, int minLight) {
+            Set<BlockPos> skip = new HashSet<>();
+            if (denoise) {
+                for (Entry<BlockPos, Integer> entry : hits.entrySet()) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new CancellationException();
+                    }
+
+                    BlockPos source = entry.getKey();
+                    int light = entry.getValue();
+                    if (light >= minLight + 1 && light <= minLight + 2 && !skip.contains(source)) {
+                        boolean stronger = false;
+
+                        for (int x = -1; x <= 1 && !stronger; x++) {
+                            for (int y = -1; y <= 1 && !stronger; y++) {
+                                for (int z = -1; z <= 1; z++) {
+                                    if (hits.getOrDefault(source.add(x, y, z), 0) > light) {
+                                        stronger = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!stronger) {
+                            ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+                            queue.add(source);
+                            skip.add(source);
+
+                            while (!queue.isEmpty()) {
+                                if (Thread.currentThread().isInterrupted()) {
+                                    throw new CancellationException();
+                                }
+
+                                BlockPos pos = queue.removeFirst();
+
+                                for (Direction dir : Direction.values()) {
+                                    BlockPos next = pos.offset(dir);
+                                    int value = hits.getOrDefault(next, 0);
+                                    if (value >= minLight && value <= light && skip.add(next)) {
+                                        queue.addLast(next);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Map<Integer, List<Box>> built = new HashMap<>();
+            int count = 0;
+
+            for (Entry<BlockPos, Integer> entry : hits.entrySet()) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new CancellationException();
+                }
+
+                BlockPos pos = entry.getKey();
+                if (!skip.contains(pos)) {
+                    boolean exposed = false;
+
+                    for (Direction dirx : Direction.values()) {
+                        BlockPos next = pos.offset(dirx);
+                        if (!hits.containsKey(next) || skip.contains(next)) {
+                            exposed = true;
+                            break;
+                        }
+                    }
+
+                    if (exposed) {
+                        built.computeIfAbsent(entry.getValue(), k -> new ArrayList<>()).add(new Box(pos));
+                        if (++count >= 12000) {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            built.replaceAll((light, boxes) -> List.copyOf(boxes));
+            return Map.copyOf(built);
+        }
+        void onRender3D(meteordevelopment.meteorclient.events.render.Render3DEvent event) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc.world != null && mc.player != null && mc.world == this.sessionLevel) {
+                Map<Integer, List<Box>> data = this.renderData;
+                if (!data.isEmpty() && ulSColor != null) {
+                    int base = ulSColor.get().getPacked();
+                    int baseA = base >>> 24 & 0xFF;
+                    int baseR = base >> 16 & 0xFF;
+                    int baseG = base >> 8 & 0xFF;
+                    int baseB = base & 0xFF;
+
+                    for (Entry<Integer, List<Box>> entry : data.entrySet()) {
+                        float t = clamp01(entry.getKey().intValue() / 15.0F);
+                        int r = lerp(baseR, 255, t);
+                        int g = lerp(baseG, 255, t);
+                        int b = lerp(baseB, 255, t);
+                        int fillA = clampByte(Math.round(baseA * (0.5F + 0.5F * t)));
+                        int fill = fillA << 24 | r << 16 | g << 8 | b;
+                        int stroke = 0xFF000000 | Math.round(r * 0.45F) << 16 | Math.round(g * 0.45F) << 8 | Math.round(b * 0.45F);
+                        meteordevelopment.meteorclient.utils.render.color.Color side = new meteordevelopment.meteorclient.utils.render.color.Color(fill);
+                        meteordevelopment.meteorclient.utils.render.color.Color line = new meteordevelopment.meteorclient.utils.render.color.Color(stroke);
+
+                        for (Box box : entry.getValue()) {
+                            int cx = (int)box.minX >> 4;
+                            int cz = (int)box.minZ >> 4;
+                            if (mc.world.getChunkManager().isChunkLoaded(cx, cz)) {
+                                event.renderer.box(box, side, line, meteordevelopment.meteorclient.renderer.ShapeMode.Both, 0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private boolean isDenoise() {
+            return ulSDenoise.get();
+        }
+
+        private static int clampInt(int v, int min, int max) {
+            return Math.max(min, Math.min(max, v));
+        }
+
+        private static int clampByte(int v) {
+            return Math.max(0, Math.min(255, v));
+        }
+
+        private static float clamp01(float v) {
+            return Math.max(0.0F, Math.min(1.0F, v));
+        }
+
+        private static int lerp(int a, int b, float t) {
+            return Math.round(a + (b - a) * t);
+        }
+    }
+
+    public static final class LightSnapshot {
+        private static final int MAX_HITS = 250000;
+        private final ArrayDeque<ChunkPos> chunks;
+        private final Map<BlockPos, Integer> hits = new HashMap<>();
+        private final int minLight;
+
+        public LightSnapshot(ChunkPos center, int radius, int minLight) {
+            this.minLight = minLight;
+            List<ChunkPos> ordered = new ArrayList<>();
+
+            for (int x = -radius; x <= radius; x++) {
+                for (int z = -radius; z <= radius; z++) {
+                    ordered.add(new ChunkPos(center.x + x, center.z + z));
+                }
+            }
+
+            ordered.sort(Comparator.comparingInt(p -> (p.x - center.x) * (p.x - center.x) + (p.z - center.z) * (p.z - center.z)));
+            this.chunks = new ArrayDeque<>(ordered);
+        }
+
+        public Map<BlockPos, Integer> hits() {
+            return this.hits;
+        }
+
+        public boolean collect(ClientWorld level) {
+            long start = System.nanoTime();
+            int processed = 0;
+
+            while (!this.chunks.isEmpty() && processed++ < 16 && System.nanoTime() - start < 2000000L) {
+                ChunkPos pos = this.chunks.removeFirst();
+                if (level.getChunkManager().isChunkLoaded(pos.x, pos.z)) {
+                    LightingProvider engine = level.getChunkManager().getLightingProvider();
+                    ChunkLightingView blockLight = engine.get(LightType.BLOCK);
+                    ChunkLightingView skyLight = engine.get(LightType.SKY);
+                    Mutable cursor = new Mutable();
+
+                    for (int sy = level.getBottomY() >> 4; sy < 0; sy++) {
+                        ChunkNibbleArray block = blockLight.getLightSection(ChunkSectionPos.from(pos.x, sy, pos.z));
+                        if (block != null && !block.isUninitialized()) {
+                            for (int y = 0; y < 16; y++) {
+                                for (int z = 0; z < 16; z++) {
+                                    for (int x = 0; x < 16; x++) {
+                                        int light = block.get(x, y, z);
+                                        if (light >= this.minLight) {
+                                            cursor.set((pos.x << 4) + x, (sy << 4) + y, (pos.z << 4) + z);
+                                            if (light > skyLight.getLightLevel(cursor)) {
+                                                this.hits.put(cursor.toImmutable(), light);
+                                            }
+
+                                            if (this.hits.size() >= 250000) {
+                                                this.chunks.clear();
+                                                return true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            return this.chunks.isEmpty();
+        }
+    }
+
+    public static final class SessionWorker<T> implements AutoCloseable {
+        private final String name;
+        private ExecutorService executor;
+        private Future<T> pending;
+
+        public SessionWorker(String name) {
+            this.name = name;
+        }
+
+        public boolean busy() {
+            return this.pending != null;
+        }
+
+        public void submit(Callable<T> task) {
+            if (this.pending != null) {
+                throw new IllegalStateException("Worker is busy");
+            } else {
+                if (this.executor == null) {
+                    this.executor = Executors.newSingleThreadExecutor(r -> {
+                        Thread thread = new Thread(r, this.name);
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+                }
+
+                this.pending = this.executor.submit(task);
+            }
+        }
+
+        public void poll(Consumer<T> apply) {
+            if (this.pending != null && this.pending.isDone()) {
+                Future<T> completed = this.pending;
+                this.pending = null;
+
+                try {
+                    apply.accept(completed.get());
+                } catch (InterruptedException var6) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException var7) {
+                    if (var7.getCause() instanceof Error fatal) {
+                        throw fatal;
+                    }
+
+                    throw new IllegalStateException("Snapshot worker failed", var7.getCause());
+                } catch (CancellationException var8) {
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            if (this.pending != null) {
+                this.pending.cancel(true);
+            }
+
+            this.pending = null;
+            if (this.executor != null) {
+                this.executor.shutdownNow();
+            }
+
+            this.executor = null;
+        }
+    }
 }
