@@ -40,6 +40,8 @@ import shama.addon.pvp.Pvp.MeleeAttacks;
 import shama.addon.pvp.Pvp.Rotation;
 import shama.addon.pvp.Pvp.RotationUtils;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.Util;
 
 /** Fight and bot helpers: hotbar slot borrowing, a lock so combat macros don't fight over the hotbar, human-paced aiming, and the bot's body (targeting, walking, eating). */
 public final class PvpKit {
@@ -855,6 +857,67 @@ public final class PvpKit {
             }
 
             return false;
+        }
+    }
+
+    /** The old client's combat target: the living thing you last hit, remembered for a while. Fed by its Hook. */
+    public static final class CombatTarget {
+        private static final long MEMORY_CAP_MS = 30000L;
+        private static LivingEntity lastHit;
+        private static long lastHitAt;
+
+        private CombatTarget() {
+        }
+
+        private static void forgetStale() {
+            LivingEntity entity = lastHit;
+            if (entity != null) {
+                if (!entity.isAlive() || entity.getEntityWorld() != MinecraftClient.getInstance().world || Util.getMeasuringTimeMs() - lastHitAt > 30000L) {
+                    lastHit = null;
+                }
+            }
+        }
+
+        public static LivingEntity lastHit(long timeoutMs) {
+            LivingEntity entity = lastHit;
+            if (entity != null && entity.isAlive() && entity.getEntityWorld() == MinecraftClient.getInstance().world) {
+                return Util.getMeasuringTimeMs() - lastHitAt > timeoutMs ? null : entity;
+            } else {
+                return null;
+            }
+        }
+
+        public static LivingEntity current(long timeoutMs) {
+            LivingEntity hit = lastHit(timeoutMs);
+            if (hit != null) {
+                return hit;
+            } else {
+                return MinecraftClient.getInstance().targetedEntity instanceof LivingEntity living && living.isAlive() ? living : null;
+            }
+        }
+
+        /** Listens for your attacks and ticks, the way the old client installed it at start-up. */
+        public static final class Hook {
+            public static final Hook INSTANCE = new Hook();
+
+            private Hook() {
+            }
+
+            @meteordevelopment.orbit.EventHandler(priority = meteordevelopment.orbit.EventPriority.LOWEST)
+            private void onAttack(meteordevelopment.meteorclient.events.entity.player.AttackEntityEvent event) {
+                if (!event.isCancelled() && event.entity instanceof LivingEntity living) {
+                    MinecraftClient mc = MinecraftClient.getInstance();
+                    if (mc.isOnThread() && living.getEntityWorld() == mc.world) {
+                        lastHit = living;
+                        lastHitAt = Util.getMeasuringTimeMs();
+                    }
+                }
+            }
+
+            @meteordevelopment.orbit.EventHandler
+            private void onTick(meteordevelopment.meteorclient.events.world.TickEvent.Pre event) {
+                forgetStale();
+            }
         }
     }
 }

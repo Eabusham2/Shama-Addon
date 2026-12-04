@@ -42,6 +42,12 @@ import shama.addon.util.Knife.KnifeMaterial;
 import shama.addon.util.Knife.KnifeMesh;
 import shama.addon.util.Knife.KnifeSkin;
 import shama.addon.util.Knife.SlashTrail;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.mob.Monster;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.RotationAxis;
+import shama.addon.pvp.PvpKit.CombatTarget;
 
 /**
  * Swing Speed — controls how fast your arm swings, and how your hand looks: a 3D arm holding the item and CS-style
@@ -143,7 +149,26 @@ public class SwingSpeed extends Module {
 
     private final HandModel hand = new HandModel();
     private final WeaponInspect knife = new WeaponInspect();
+    private final SwingStyle swing = new SwingStyle();
     private int interactCooldown;   // ticks left where we still treat things as an interact swing
+
+    public enum SwStyle {
+        Slash("Slash"), Chop("Chop"), Hook("Hook"), Spin("Spin"), Double_Tap("Double Tap"), Push("Push");
+
+        private final String label;
+
+        SwStyle(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
+
+    private final SettingGroup sgSw = settings.createGroup("Swing animation");
+    private final Setting<Boolean> swingAnimation = sgSw.add(new BoolSetting.Builder().name("swing-animation").description("The old client's swing animations: replace your first-person swing with a slash, chop, hook, spin, double tap or push.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.swing.onEnable(); else this.swing.onDisable(); } }).build());
+    private final Setting<SwStyle> swStyle = sgSw.add(new EnumSetting.Builder<SwStyle>().name("swing-style").description("Which swing to play.").defaultValue(SwStyle.Slash).visible(swingAnimation::get).onChanged(v -> this.swing.cacheStyle()).build());
+    private final Setting<Double> swTempo = sgSw.add(new DoubleSetting.Builder().name("swing-tempo").description("How fast the styled swing plays. Higher is faster.").defaultValue(1).range(0.4, 2.5).sliderRange(0.4, 2.5).decimalPlaces(2).visible(swingAnimation::get).build());
+    private final Setting<Double> swIntensity = sgSw.add(new DoubleSetting.Builder().name("swing-intensity").description("How far the styled swing moves your hand.").defaultValue(1).range(0.2, 2).sliderRange(0.2, 2).decimalPlaces(2).visible(swingAnimation::get).build());
+    private final Setting<Boolean> swOffhand = sgSw.add(new BoolSetting.Builder().name("swing-offhand").description("Style your off-hand swing too.").defaultValue(true).visible(swingAnimation::get).build());
+    private final Setting<Boolean> swCombatOnly = sgSw.add(new BoolSetting.Builder().name("swing-combat-only").description("Only style the swing while you are fighting: a hit in the last 3 seconds, or a player or monster under your crosshair.").defaultValue(false).visible(swingAnimation::get).build());
 
     public SwingSpeed() { super(shama.addon.ShamaAddon.PLAYER, "swing-speed++", "Controls how fast your arm swings — a set speed, a fixed duration, or auto-timed to whatever you're doing (mining a block, attacking, or using any item like fireworks). Can also show your 3D arm holding the item and turn your sword into a CS-style knife with inspect animations."); }
 
@@ -247,12 +272,14 @@ public class SwingSpeed extends Module {
     public void onActivate() {
         if (hand3d.get()) hand.onEnable();
         if (csKnife.get()) knife.onEnable();
+        if (swingAnimation.get()) swing.onEnable();
     }
 
     @Override
     public void onDeactivate() {
         hand.onDisable();
         knife.onDisable();
+        swing.onDisable();
     }
 
     @EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGH)
@@ -720,6 +747,138 @@ public class SwingSpeed extends Module {
                         SlashTrail.sparkle(p, out, tipX, tipY, tipZ, 0.07F * flash, turn, glow, flash);
                     }
                 });
+            }
+        }
+    }
+
+    /** Swing animation: the old client's first-person swing styles, with their own tempo and strength. */
+    public final class SwingStyle {
+        public static volatile SwingStyle active;
+        private int styleIndex;
+        private boolean styled;
+
+        void onEnable() {
+            this.cacheStyle();
+            this.latch();
+            active = this;
+        }
+
+        void onDisable() {
+            active = null;
+        }
+
+        private void cacheStyle() {
+            this.styleIndex = Math.max(0, swStyle.get().ordinal());
+        }
+
+        public void latch() {
+            this.styled = !swCombatOnly.get() || inCombat();
+        }
+
+        private static boolean inCombat() {
+            if (CombatTarget.lastHit(3000L) != null) {
+                return true;
+            } else {
+                Entity looked = MinecraftClient.getInstance().targetedEntity;
+                return (looked instanceof PlayerEntity || looked instanceof Monster) && looked.isAlive();
+            }
+        }
+
+        public boolean covers(boolean mainHand) {
+            return (mainHand || swOffhand.get()) && this.styled;
+        }
+
+        public int swingTicks(int ticks) {
+            return !this.styled ? ticks : Math.max(1, Math.round(ticks / swTempo.get().floatValue()));
+        }
+
+        public void pose(MatrixStack pose, float progress, int side) {
+            if (!(progress <= 0.0F) && !(progress >= 1.0F)) {
+                float k = swIntensity.get().floatValue();
+                switch (this.styleIndex) {
+                    case 1:
+                        ankh(pose, progress, side, k);
+                        break;
+                    case 2:
+                        sickle(pose, progress, side, k);
+                        break;
+                    case 3:
+                        scarab(pose, progress, side, k);
+                        break;
+                    case 4:
+                        horus(pose, progress, side, k);
+                        break;
+                    case 5:
+                        sphinx(pose, progress, side, k);
+                        break;
+                    default:
+                        khopesh(pose, progress, side, k);
+                }
+            }
+        }
+
+        private static void khopesh(MatrixStack pose, float t, int side, float k) {
+            float a = crest(t, 0.3F) * k;
+            pose.translate(side * -0.3F * a, 0.05F * MathHelper.sin((float) Math.PI * t) * k, -0.1F * a);
+            pose.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 64.0F * a));
+            pose.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 48.0F * a));
+            pose.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-14.0F * a));
+        }
+
+        private static void ankh(MatrixStack pose, float t, int side, float k) {
+            float raise = t < 0.28F ? MathHelper.sin((float) Math.PI * t / 0.28F) * k : 0.0F;
+            float strike = t <= 0.18F ? 0.0F : crest((t - 0.18F) / 0.82F, 0.28F) * k;
+            pose.translate(side * -0.06F * strike, 0.16F * raise - 0.1F * strike, 0.06F * raise - 0.24F * strike);
+            pose.multiply(RotationAxis.POSITIVE_X.rotationDegrees(30.0F * raise - 105.0F * strike));
+            pose.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 10.0F * strike));
+        }
+
+        private static void sickle(MatrixStack pose, float t, int side, float k) {
+            float a = crest(t, 0.42F);
+            float hook = a * a * k;
+            a *= k;
+            pose.translate(side * -0.1F * a, -0.24F * a, -0.06F * a);
+            pose.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * -100.0F * a));
+            pose.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 30.0F * hook));
+            pose.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-25.0F * a));
+        }
+
+        private static void scarab(MatrixStack pose, float t, int side, float k) {
+            float turn = (float) (Math.PI * 2) * t;
+            float cos = MathHelper.cos(turn);
+            float sin = MathHelper.sin(turn);
+            float body = MathHelper.sin((float) Math.PI * t) * k;
+            float r = 0.17F * k;
+            pose.translate(side * r * 0.6F * (cos - 1.0F), r * sin, -0.12F * body);
+            pose.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * 40.0F * sin * k));
+            pose.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-40.0F * body));
+        }
+
+        private static void horus(MatrixStack pose, float t, int side, float k) {
+            float beat = MathHelper.sin((float) (Math.PI * 2) * t);
+            float w = beat * beat * (t < 0.5F ? 1.0F : 0.65F) * k;
+            pose.translate(side * -0.08F * w, 0.06F * w, -0.1F * w);
+            pose.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 26.0F * w));
+            pose.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-50.0F * w));
+            pose.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * -22.0F * w));
+        }
+
+        private static void sphinx(MatrixStack pose, float t, int side, float k) {
+            float a = (0.5F - 0.5F * MathHelper.cos((float) (Math.PI * 2) * t)) * k;
+            pose.translate(0.0F, -0.06F * a, -0.1F * a);
+            pose.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-24.0F * a));
+            pose.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 10.0F * a));
+        }
+
+        private static float crest(float t, float peak) {
+            if (t <= 0.0F || t >= 1.0F) {
+                return 0.0F;
+            } else if (t < peak) {
+                float u = 1.0F - t / peak;
+                return 1.0F - u * u * u;
+            } else {
+                float u = (t - peak) / (1.0F - peak);
+                return 1.0F - u * u * (3.0F - 2.0F * u);
             }
         }
     }
