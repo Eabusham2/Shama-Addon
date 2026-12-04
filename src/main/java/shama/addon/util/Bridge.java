@@ -185,4 +185,12 @@ public final class Bridge {
             }
         }
     }
+
+    /** The Meteor GUI accent colour as ARGB, used where the old client followed its own theme accent. */
+    public static int accentArgb() {
+        if (meteordevelopment.meteorclient.gui.GuiThemes.get() instanceof meteordevelopment.meteorclient.gui.themes.meteor.MeteorGuiTheme theme) {
+            return theme.accentColor.get().getPacked() | 0xFF000000;
+        }
+        return 0xFF3584F6;
+    }
 }
