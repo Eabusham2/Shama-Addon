@@ -6,6 +6,9 @@
   "mixins": [],
   "client": [
     "AccessorCombatMinecraft",
+    "AccessorHandItemLayer",
+    "AccessorHandItemRenderState",
+    "AccessorHandPlayerModel",
     "AccessorLocalPlayer",
     "AccessorMouseHandler",
     "AccessorMovementClientInput",

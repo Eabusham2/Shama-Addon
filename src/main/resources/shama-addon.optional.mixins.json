@@ -9,6 +9,7 @@
     "CameraTweaksGameRendererMixin",
     "ChatHudMixin",
     "EntityLookMixin",
+    "HandModelHeldItemRendererMixin",
     "HiddenPlayersPacketMixin",
     "MouseScrollMixin",
     "RenderTickCounterMixin",
@@ -16,7 +17,8 @@
     "TranslationGuardClientLanguageMixin",
     "TranslationGuardKeybindMixin",
     "TranslationGuardLanguageMixin",
-    "TranslationGuardSignEditScreenMixin"
+    "TranslationGuardSignEditScreenMixin",
+    "WeaponInspectHeldItemRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 0
