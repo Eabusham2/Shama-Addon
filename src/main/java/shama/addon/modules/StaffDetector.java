@@ -18,6 +18,58 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.mojang.authlib.GameProfile;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map.Entry;
+import java.util.Queue;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.BiConsumer;
+import java.util.regex.Pattern;
+import meteordevelopment.meteorclient.events.packets.PacketEvent;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.network.packet.s2c.play.BundleS2CPacket;
+import net.minecraft.network.packet.s2c.play.PlayerListS2CPacket.Action;
+import net.minecraft.network.packet.s2c.play.PlayerListS2CPacket;
+import net.minecraft.scoreboard.Team;
+import shama.addon.detect.Staff.NameFilter;
+import shama.addon.detect.Staff.ShardTracker;
+import shama.addon.detect.Staff.StaffAlarm;
+import shama.addon.detect.Staff.StaffGhost;
+import shama.addon.detect.Staff.StaffMatcher;
+import shama.addon.util.Bridge.ModuleChat;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient.Redirect;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.zip.GZIPInputStream;
+import net.minecraft.text.ClickEvent.OpenUrl;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Staff Detector++ — flags likely staff by gamemode, watched names, staff-role tags, or unusual names, and alerts when they go ONLINE or OFFLINE (popup + chat + sound). */
 public class StaffDetector extends Module {
@@ -53,11 +105,24 @@ public class StaffDetector extends Module {
     private final Setting<Boolean> chat = sgAlerts.add(new BoolSetting.Builder().name("chat").description("Print the alert in chat.").defaultValue(true).build());
     private final Setting<Boolean> sound = sgAlerts.add(new BoolSetting.Builder().name("sound").description("Play a sound on alert.").defaultValue(false).build());
 
+
+    private final SettingGroup sgSl = settings.createGroup("DonutSMP staff list");
+    private final Setting<Boolean> donutStaffList = sgSl.add(new BoolSetting.Builder().name("donut-staff-list").description("Keep a list of the DonutSMP staff online (from the known staff and their ranks), mark the vanished and spectating ones, tell you which are on your shard and sound an alarm when one is watching you. Shown in the panel.").defaultValue(false).build());
+    private final Setting<Boolean> slRegionAlert = sgSl.add(new BoolSetting.Builder().name("server-alert").description("Alarm when a staff member is proven to be on your shard (region), not just online somewhere on the server.").defaultValue(true).visible(donutStaffList::get).build());
+
+
+    private final SettingGroup sgSv = settings.createGroup("Staff live");
+    private final Setting<Boolean> staffLive = sgSv.add(new BoolSetting.Builder().name("staff-live").description("Tell you when DonutSMP staff go live on YouTube or TikTok: a chat line with a watch link, a chime, and a line in the panel with the stream title while they are live. Checks the channels below over the internet.").defaultValue(false).build());
+    private final Setting<List<String>> svChannels = sgSv.add(new StringListSetting.Builder().name("channels").description("Channels to watch, as yt:handle or tt:handle.").defaultValue(List.of("yt:wizoxlol", "yt:pastagamer08", "tt:pastagamer08", "tt:theauzzi", "tt:u_vv7_", "yt:DrDonutt")).visible(staffLive::get).build());
+    private final Setting<Integer> svInterval = sgSv.add(new IntSetting.Builder().name("check-every").description("How often to check the channels, in seconds.").defaultValue(60).range(15, 600).sliderRange(15, 600).visible(staffLive::get).build());
+
     private final Map<String, String> flaggedOnline = new HashMap<>(); // name -> reason
 
     public StaffDetector() { super(shama.addon.ShamaAddon.HUNT, "staff-detector++", "Alerts (popup/chat/sound) when likely staff go online or offline."); }
 
-    @Override public void onActivate() { flaggedOnline.clear(); }
+    @Override public void onActivate() { flaggedOnline.clear(); staffListWasOn = false; active = this; }
+
+    @Override public void onDeactivate() { if (staffListWasOn) staffList.onDisable(); staffListWasOn = false; if (liveWasOn) live.onDisable(); liveWasOn = false; active = null; }
 
     private String reasonFor(PlayerListEntry e) {
         String plain = e.getProfile().name();
@@ -108,6 +173,12 @@ public class StaffDetector extends Module {
 
     @EventHandler
     private void onRender2D(Render2DEvent event) {
+        if (donutStaffList.get()) {
+            StaffGhost.renderNote(event);
+            StaffGhost.render();
+        }
+        if (panel.get() && donutStaffList.get()) drawStaffList();
+        if (panel.get() && staffLive.get()) drawLive();
         if (!panel.get() || flaggedOnline.isEmpty()) return;
         var text = meteordevelopment.meteorclient.renderer.text.TextRenderer.get();
         double x = panelX.get(), y = panelY.get();
@@ -151,4 +222,1100 @@ public class StaffDetector extends Module {
     }
 
     @Override public String getInfoString() { return flaggedOnline.size() + " flagged"; }
+
+    // ------------------------------------------------------------------ DonutSMP staff list
+
+    private final StaffList staffList = new StaffList();
+    private boolean staffListWasOn;
+    private static volatile StaffDetector active;
+
+    /** The DonutSMP staff list while it is on, for hidden-player-detect++'s anti vanish to ask; otherwise null. */
+    static StaffList staffList() {
+        StaffDetector m = active;
+        return m != null && m.isActive() && m.donutStaffList.get() ? m.staffList : null;
+    }
+
+    @EventHandler
+    private void onStaffListTick(TickEvent.Post event) {
+        boolean on = donutStaffList.get();
+        if (on && !staffListWasOn) staffList.onEnable();
+        else if (!on && staffListWasOn) staffList.onDisable();
+        staffListWasOn = on;
+        if (on) staffList.onTick();
+    }
+
+    @EventHandler
+    private void onStaffListPacket(PacketEvent.Receive event) {
+        if (donutStaffList.get() && staffListWasOn) staffList.onPacketNetty(event);
+    }
+
+    /** The staff list rows in the panel, under the flagged-staff list: name, then VANISHED / SPECTATOR / watching / distance. */
+    private void drawStaffList() {
+        StaffList.HudList list = StaffList.hudRows();
+        if (list.rows().isEmpty()) return;
+        var text = meteordevelopment.meteorclient.renderer.text.TextRenderer.get();
+        double lineH = text.getHeight() + 1;
+        double x = panelX.get();
+        double y = panelY.get() + (flaggedOnline.isEmpty() ? 0 : lineH * (flaggedOnline.size() + 1) + 10);
+        String header = "DonutSMP staff (" + (list.rows().size() + list.more()) + ")";
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (StaffList.HudRow row : list.rows()) {
+            String state = row.presence() == StaffList.Presence.VANISHED ? " VANISHED" : (row.presence() == StaffList.Presence.SPECTATOR ? " SPECTATOR" : "");
+            if (row.watching()) state += " · watching " + row.watchingFor();
+            else if (row.nearby()) state += String.format(" · %.0fm", row.distance());
+            lines.add(row.name() + state);
+        }
+        if (list.more() > 0) lines.add("+" + list.more() + " more");
+        double w = text.getWidth(header);
+        for (String l : lines) w = Math.max(w, text.getWidth(l) + 8);
+        Renderer2D.COLOR.begin();
+        Renderer2D.COLOR.quad(x - 3, y - 3, w + 8, lineH * (lines.size() + 1) + 6, new Color(0, 0, 0, 140));
+        Renderer2D.COLOR.render();
+        text.beginBig();
+        text.render(header, x, y, new Color(255, 255, 255, 255));
+        int i = 1;
+        for (String l : lines) text.render(l, x, y + lineH * i++, panelColor.get());
+        text.end();
+    }
+
+    /** The DonutSMP staff list: every known staff member online, whether they are vanished or spectating, which ones are on your shard, and an alarm when one is watching you. */
+    final class StaffList {
+        boolean isEnabled() {
+            return StaffDetector.this.isActive() && donutStaffList.get();
+        }
+
+        StaffDetector outer() {
+            return StaffDetector.this;
+        }
+
+        public static final List<String> DONUT_STAFF = List.of(
+            "FluffyMaster07",
+            "archivePedro",
+            "Munkerlich",
+            "Frenk_Btw",
+            "Napooo_",
+            "auzzitech",
+            "CryptoDaveYT",
+            "W1zox_",
+            "ZEEF69",
+            "showered",
+            "CaptainMoose35",
+            "BobIsFound",
+            "NoahvdAa",
+            "0GSummer",
+            "LzouzMP5",
+            "Pastagamer08",
+            "u_vv",
+            "Owen1212055",
+            "Splaterd",
+            "Fallerfly",
+            "Bloodspulse",
+            "_chaon",
+            "Dough4",
+            "evify"
+        );
+        private static final Set<String> STAFF_KEYS = staffKeys();
+        private static final StaffMatcher RANKS = new StaffMatcher(
+            "Ranks + Markers + Team",
+            "owner, co-owner, manager, admin, administrator, developer, dev, sr-admin, sr-mod, senior-mod, moderator, mod, trial-mod, sr-helper, senior-helper, helper, trial-helper, support, staff",
+            "U+2605 U+2606 U+2726 U+2727 U+272A U+272F U+2730 U+2B50",
+            false,
+            5,
+            String.join(",", DONUT_STAFF),
+            ""
+        );
+        private static final int SCAN_INTERVAL_TICKS = 10;
+        private static final int SETTLE_TICKS = 60;
+        private static final int VANISH_CONFIRM_SCANS = 2;
+        private static final int GROUP_THRESHOLD = 3;
+        private static final int ALERT_GATHER_TICKS = 5;
+        private static final int SWITCH_ECHO_TICKS = 20;
+        public static final long ALERT_HIGHLIGHT_MS = 4000L;
+        private static final long ALERT_COOLDOWN_MS = 120000L;
+        private static final long SERVER_MARK_MS = 600000L;
+        private static final int MAX_ROWS = 8;
+        private static final float ALARM_SECONDS = 3.0F;
+        private static final long SHARED_ALARM_MS = 5000L;
+        private static final long NEARBY_GRACE_MS = 10000L;
+        private static final long SIGHTING_GRACE_MS = 10000L;
+        private static final long WATCH_GRACE_MS = 10000L;
+        private static final Pattern ACCOUNT_NAME = Pattern.compile("[.*]?[A-Za-z0-9_]{1,16}");
+
+        private final Map<UUID, StaffList.Staff> staff = new LinkedHashMap<>();
+        private List<StaffList.Staff> sorted = List.of();
+        private boolean resort;
+        private final Map<UUID, StaffList.Classified> classified = new HashMap<>();
+        private final Map<UUID, StaffList.Sighting> sightings = new HashMap<>();
+        private final Queue<StaffList.GameModeSwitch> switches = new ConcurrentLinkedQueue<>();
+        private final Map<UUID, String> pendingAlerts = new LinkedHashMap<>();
+        private final StaffAlarm alarm = new StaffAlarm();
+        private ClientPlayNetworkHandler connection;
+        private final ShardTracker shard = new ShardTracker();
+        private int ticksToScan;
+        private int settleTicks;
+        private boolean primed;
+        private int alertGather;
+        private int tickCount;
+
+
+            void onEnable() {
+            this.forget();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            this.connection = mc.getNetworkHandler();
+            this.shard.clear();
+            this.settleTicks = 0;
+            this.ticksToScan = 0;
+            this.primed = false;
+        }
+
+            void onDisable() {
+            this.forget();
+            this.connection = null;
+            this.shard.clear();
+        }
+
+        private void forget() {
+            this.staff.clear();
+            this.sorted = List.of();
+            this.classified.clear();
+            this.forgetShard();
+        }
+
+        private void forgetShard() {
+            this.switches.clear();
+            this.sightings.clear();
+            this.pendingAlerts.clear();
+            this.alarm.stop();
+            this.resort = true;
+        }
+
+        public static boolean shouldShowHud() {
+            StaffList module = instance();
+            return module != null && module.isEnabled() && !module.sorted.isEmpty();
+        }
+
+        public static StaffList.HudList hudRows() {
+            StaffList module = instance();
+            if (module != null && module.isEnabled()) {
+                List<StaffList.Staff> all = module.sorted;
+                int shown = all.size() <= 8 ? all.size() : 7;
+                long now = System.currentTimeMillis();
+                List<StaffList.HudRow> rows = new ArrayList<>(shown);
+
+                for (int i = 0; i < shown; i++) {
+                    StaffList.Staff s = all.get(i);
+                    StaffList.Sighting seen = module.sightings.get(s.id);
+                    boolean watching = seen != null && seen.watching(now);
+                    boolean nearby = seen != null && seen.nearby;
+                    float alert = seen == null ? 0.0F : Math.max(0.0F, Math.min(1.0F, (float)(seen.highlightUntil - now) / 4000.0F));
+                    String shownName = NameFilter.apply(s.name);
+                    rows.add(
+                        new StaffList.HudRow(
+                            shownName,
+                            s.id,
+                            s.presence,
+                            watching,
+                            watching ? Math.max(0L, now - seen.watchingSince) : -1L,
+                            nearby,
+                            nearby ? seen.distance : -1.0F,
+                            alert,
+                            !shownName.equals(s.name)
+                        )
+                    );
+                }
+
+                return new StaffList.HudList(rows, all.size() - shown);
+            } else {
+                return StaffList.HudList.EMPTY;
+            }
+        }
+
+        public static String formatAge(long ms) {
+            long total = Math.max(0L, ms) / 1000L;
+            long hours = total / 3600L;
+            long minutes = total / 60L % 60L;
+            long seconds = total % 60L;
+            StringBuilder out = new StringBuilder(8);
+            if (hours > 0L) {
+                out.append(hours).append(minutes < 10L ? ":0" : ":");
+            }
+
+            return out.append(minutes).append(seconds < 10L ? ":0" : ":").append(seconds).toString();
+        }
+
+        public static boolean isStaffName(String name) {
+            return name != null && STAFF_KEYS.contains(name.toLowerCase(Locale.ROOT));
+        }
+
+        public static boolean isInYourRegion(UUID id) {
+            StaffList module = instance();
+            if (module != null && module.isEnabled() && id != null) {
+                StaffList.Sighting seen = module.sightings.get(id);
+                return seen != null && seen.marked(System.currentTimeMillis());
+            } else {
+                return false;
+            }
+        }
+
+        public static void provenHere(UUID id, String name) {
+            StaffList module = instance();
+            if (module != null && module.isEnabled() && module.outer().slRegionAlert.get() && id != null && name != null) {
+                long now = System.currentTimeMillis();
+                StaffList.Sighting seen = module.sightings.computeIfAbsent(id, key -> new StaffList.Sighting());
+                if (!seen.marked(now)) {
+                    module.resort = true;
+                }
+
+                seen.prove(now);
+                if (!seen.coolingDown(now)) {
+                    module.alert(id, seen, now, name);
+                }
+            }
+        }
+
+        public static boolean alarmedRecently(UUID id) {
+            StaffList module = instance();
+            if (module != null && module.isEnabled() && id != null) {
+                StaffList.Sighting seen = module.sightings.get(id);
+                return seen != null && seen.alertedAt != 0L && System.currentTimeMillis() - seen.alertedAt < 5000L;
+            } else {
+                return false;
+            }
+        }
+
+        private static Set<String> staffKeys() {
+            Set<String> keys = new HashSet<>();
+
+            for (String name : DONUT_STAFF) {
+                keys.add(name.toLowerCase(Locale.ROOT));
+            }
+
+            return Set.copyOf(keys);
+        }
+
+        private static StaffList instance() {
+            return StaffDetector.staffList();
+        }
+
+        void onPacketNetty(meteordevelopment.meteorclient.events.packets.PacketEvent.Receive event) {
+            if (slRegionAlert.get()) {
+                if (event.packet instanceof PlayerListS2CPacket info) {
+                    this.queueSwitches(info);
+                } else if (event.packet instanceof BundleS2CPacket bundle) {
+                    for (Packet<?> packet : bundle.getPackets()) {
+                        if (packet instanceof PlayerListS2CPacket info) {
+                            this.queueSwitches(info);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void queueSwitches(PlayerListS2CPacket info) {
+            EnumSet<Action> actions = info.getActions();
+            if (actions.contains(Action.UPDATE_GAME_MODE) && !actions.contains(Action.ADD_PLAYER)) {
+                for (net.minecraft.network.packet.s2c.play.PlayerListS2CPacket.Entry entry : info.getEntries()) {
+                    if (entry != null && entry.comp_1106() != null) {
+                        this.switches.offer(new StaffList.GameModeSwitch(entry.comp_1106(), entry.gameMode()));
+                    }
+                }
+            }
+        }
+
+        void onTick() {
+            this.alarm.tick();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            ClientPlayNetworkHandler conn = mc.getNetworkHandler();
+            if (conn != null && mc.player != null && mc.world != null) {
+                boolean moved = this.shard.moved(mc);
+                if (conn != this.connection) {
+                    this.connection = conn;
+                    this.forget();
+                    this.settleTicks = 60;
+                    this.primed = false;
+                } else if (moved) {
+                    this.forgetShard();
+                }
+
+                if (this.settleTicks > 0) {
+                    this.settleTicks--;
+                }
+
+                this.tickCount++;
+                long now = System.currentTimeMillis();
+                if (slRegionAlert.get()) {
+                    this.drainSwitches(conn, mc.player.getUuid(), now);
+                    this.trackBodies(mc, now);
+                }
+
+                if (--this.ticksToScan <= 0) {
+                    this.ticksToScan = 10;
+                    StaffList.Changes changes = this.scan(mc, conn, now);
+                    if (this.primed) {
+                        this.announce(mc, changes);
+                    } else if (this.settleTicks == 0) {
+                        this.primed = true;
+                    }
+                }
+
+                if (!this.pendingAlerts.isEmpty() && --this.alertGather <= 0) {
+                    this.raise();
+                }
+
+                if (this.resort) {
+                    this.sortView(now);
+                }
+            } else {
+                if (this.connection != null || !this.staff.isEmpty() || !this.classified.isEmpty() || !this.sightings.isEmpty()) {
+                    this.forget();
+                }
+
+                this.switches.clear();
+                this.connection = null;
+                this.shard.clear();
+                this.primed = false;
+            }
+        }
+
+        private StaffList.Changes scan(MinecraftClient mc, ClientPlayNetworkHandler conn, long now) {
+            UUID self = mc.player.getUuid();
+            Set<UUID> listed = new HashSet<>();
+
+            for (PlayerListEntry info : conn.getListedPlayerListEntries()) {
+                listed.add(info.getProfile().id());
+            }
+
+            StaffList.Changes changes = new StaffList.Changes();
+            Set<UUID> inTab = new HashSet<>();
+
+            for (PlayerListEntry info : conn.getPlayerList()) {
+                GameProfile profile = info.getProfile();
+                UUID id = profile.id();
+                String name = profile.name();
+                if (id != null && !id.equals(self) && isStaffName(name) && isAccount(id, name)) {
+                    inTab.add(id);
+                    StaffMatcher.Match rank = this.rank(info, id, name);
+                    StaffList.Presence presence = info.getGameMode() == GameMode.SPECTATOR
+                        ? StaffList.Presence.SPECTATOR
+                        : (listed.contains(id) ? StaffList.Presence.ONLINE : StaffList.Presence.VANISHED);
+                    StaffList.Staff tracked = this.staff.get(id);
+                    if (tracked == null) {
+                        tracked = new StaffList.Staff(id);
+                        this.staff.put(id, tracked);
+                        tracked.update(name, rank, presence);
+                        changes.joined.add(tracked);
+                    } else {
+                        StaffList.Presence before = tracked.presence;
+                        tracked.update(name, rank, presence);
+                        tracked.offTabScans = 0;
+                        if (before != presence) {
+                            changes.changed.add(tracked);
+                        }
+                    }
+                }
+            }
+
+            this.classified.keySet().retainAll(inTab);
+            Iterator<StaffList.Staff> it = this.staff.values().iterator();
+
+            while (it.hasNext()) {
+                StaffList.Staff tracked = it.next();
+                if (!inTab.contains(tracked.id)) {
+                    if (mc.world.getPlayerByUuid(tracked.id) != null) {
+                        if (++tracked.offTabScans >= 2 && tracked.presence != StaffList.Presence.VANISHED) {
+                            tracked.presence = StaffList.Presence.VANISHED;
+                            changes.changed.add(tracked);
+                        }
+                    } else {
+                        it.remove();
+                        changes.left.add(tracked);
+                    }
+                }
+            }
+
+            this.pruneSightings(now);
+            this.sortView(now);
+            return changes;
+        }
+
+        private void sortView(long now) {
+            List<StaffList.Staff> view = new ArrayList<>(this.staff.values());
+            view.sort(
+                Comparator.<StaffList.Staff>comparingInt(s -> this.group(s, now))
+                    .thenComparingInt(s -> s.seniority)
+                    .thenComparing(s -> s.name, String.CASE_INSENSITIVE_ORDER)
+            );
+            this.sorted = List.copyOf(view);
+            this.resort = false;
+        }
+
+        private int group(StaffList.Staff s, long now) {
+            StaffList.Sighting seen = this.sightings.get(s.id);
+            if (seen != null && seen.nearby) {
+                return 0;
+            } else if (seen != null && seen.marked(now)) {
+                return 1;
+            } else {
+                return s.presence != StaffList.Presence.ONLINE ? 2 : 3;
+            }
+        }
+
+        private static boolean isAccount(UUID id, String name) {
+            return name != null && id.version() != 2 && ACCOUNT_NAME.matcher(name).matches();
+        }
+
+        private StaffMatcher.Match rank(PlayerListEntry info, UUID id, String name) {
+            Team team = info.getScoreboardTeam();
+            Text display = info.getDisplayName();
+            Text prefix = team == null ? null : team.getPrefix();
+            Text suffix = team == null ? null : team.getSuffix();
+            StaffList.Classified last = this.classified.get(id);
+            if (last != null && last.isFor(name, display, team, prefix, suffix)) {
+                return last.match();
+            } else {
+                StaffMatcher.Match match = RANKS.match(name, team == null ? null : team.getName(), plain(display), plain(prefix), plain(suffix));
+                this.classified.put(id, new StaffList.Classified(name, display, team, prefix, suffix, match));
+                return match;
+            }
+        }
+
+        private static String plain(Text component) {
+            return component == null ? null : component.getString();
+        }
+
+        private void drainSwitches(ClientPlayNetworkHandler conn, UUID self, long now) {
+            StaffList.GameModeSwitch change;
+            while ((change = this.switches.poll()) != null) {
+                UUID id = change.id();
+                if (!id.equals(self)) {
+                    StaffList.Staff tracked = this.staff.get(id);
+                    String name;
+                    if (tracked != null) {
+                        name = tracked.name;
+                    } else {
+                        PlayerListEntry info = conn.getPlayerListEntry(id);
+                        name = info == null ? null : info.getProfile().name();
+                        if (!isStaffName(name) || !isAccount(id, name)) {
+                            continue;
+                        }
+                    }
+
+                    StaffList.Sighting seen = this.sightings.computeIfAbsent(id, key -> new StaffList.Sighting());
+                    if (!seen.marked(now)) {
+                        this.resort = true;
+                    }
+
+                    seen.prove(now);
+                    if (!seen.coolingDown(now)) {
+                        GameMode mode = change.mode();
+                        seen.switchAlertTick = this.tickCount;
+                        seen.switchedToSpectator = mode == GameMode.SPECTATOR;
+                        this.alert(id, seen, now, name);
+                    }
+                }
+            }
+        }
+
+        private void trackBodies(MinecraftClient mc, long now) {
+            ClientPlayerEntity self = mc.player;
+
+            for (AbstractClientPlayerEntity body : mc.world.getPlayers()) {
+                if (body != self) {
+                    StaffList.Staff tracked = this.staff.get(body.getUuid());
+                    if (tracked != null) {
+                        StaffList.Sighting seen = this.sightings.computeIfAbsent(tracked.id, key -> new StaffList.Sighting());
+                        seen.prove(now);
+                        seen.bodyTick = this.tickCount;
+                        seen.distance = self.distanceTo(body);
+                        if (!seen.nearby) {
+                            seen.nearby = true;
+                            this.resort = true;
+                            boolean newAppearance = seen.bodyLostAt == 0L || now - seen.bodyLostAt > 10000L;
+                            if (newAppearance) {
+                                this.alert(tracked.id, seen, now, tracked.name);
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (StaffList.Sighting seen : this.sightings.values()) {
+                if (seen.nearby && seen.bodyTick != this.tickCount) {
+                    seen.nearby = false;
+                    seen.bodyLostAt = now;
+                    this.resort = true;
+                }
+            }
+        }
+
+        private void pruneSightings(long now) {
+            Iterator<Entry<UUID, StaffList.Sighting>> it = this.sightings.entrySet().iterator();
+
+            while (it.hasNext()) {
+                Entry<UUID, StaffList.Sighting> entry = it.next();
+                StaffList.Sighting seen = entry.getValue();
+                if (this.staff.containsKey(entry.getKey())) {
+                    seen.untrackedSince = 0L;
+                } else if (seen.untrackedSince == 0L) {
+                    seen.untrackedSince = now;
+                } else if (now - seen.untrackedSince > 10000L) {
+                    it.remove();
+                    this.resort = true;
+                }
+            }
+        }
+
+        private void alert(UUID id, StaffList.Sighting seen, long now, String name) {
+            seen.alertedAt = now;
+            seen.highlightUntil = now + 4000L;
+            if (this.pendingAlerts.isEmpty()) {
+                this.alertGather = 5;
+            }
+
+            this.pendingAlerts.put(id, name);
+        }
+
+        private void raise() {
+            Entry<UUID, String> first = this.pendingAlerts.entrySet().iterator().next();
+            UUID id = first.getKey();
+            String name = first.getValue();
+            int others = this.pendingAlerts.size() - 1;
+            this.pendingAlerts.clear();
+            this.alarm.start("Guardian", 3.0F, 1.0F);
+            StaffGhost.watching(id, name, others);
+        }
+
+        private void announce(MinecraftClient mc, StaffList.Changes changes) {
+            changes.changed.removeIf(this::echoesSwitchAlert);
+            if (!changes.isEmpty()) {
+                List<ModuleChat.Body> lines = new ArrayList<>();
+                describe(lines, changes.joined, ModuleChat.body().warn("joined").build(), (linex, s) -> {
+                    linex.warn("joined");
+                    String note = note(s);
+                    if (note != null) {
+                        linex.text(" ").danger(note);
+                    }
+                });
+                describe(lines, changes.changed, ModuleChat.body().warn("changed visibility").build(), (linex, s) -> {
+                    switch (s.presence) {
+                        case ONLINE:
+                            linex.text("is ").good("visible again");
+                            break;
+                        case SPECTATOR:
+                            switchedTo(linex, GameMode.SPECTATOR.getId());
+                            break;
+                        case VANISHED:
+                            linex.danger("vanished").text(s.offTabScans > 0 ? " (off TAB, still nearby)" : " (hidden from TAB)");
+                    }
+                });
+                describe(lines, changes.left, ModuleChat.body().good("left").build(), (linex, s) -> {
+                    if (s.presence == StaffList.Presence.VANISHED) {
+                        linex.text("is ").warn("out of sight");
+                    } else {
+                        linex.good("left");
+                    }
+                });
+
+                for (ModuleChat.Body line : lines) {
+                    ModuleChat.send(StaffDetector.this, line);
+                }
+
+                boolean urgent = !changes.joined.isEmpty() || changes.changed.stream().anyMatch(s -> s.presence != StaffList.Presence.ONLINE);
+                if (urgent && mc.getSoundManager() != null) {
+                    mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_CHIME, 1.25F));
+                }
+            }
+        }
+
+        private boolean echoesSwitchAlert(StaffList.Staff s) {
+            StaffList.Sighting seen = this.sightings.get(s.id);
+            if (seen != null && seen.switchAlertTick >= 0 && this.tickCount - seen.switchAlertTick <= 20) {
+                return s.presence == StaffList.Presence.SPECTATOR
+                    ? seen.switchedToSpectator
+                    : s.presence == StaffList.Presence.ONLINE && !seen.switchedToSpectator;
+            } else {
+                return false;
+            }
+        }
+
+        private static void describe(
+            List<ModuleChat.Body> lines, List<StaffList.Staff> group, Text groupVerb, BiConsumer<ModuleChat.Body, StaffList.Staff> verb
+        ) {
+            if (!group.isEmpty()) {
+                if (group.size() > 3) {
+                    List<Text> labels = new ArrayList<>(group.size());
+
+                    for (StaffList.Staff s : group) {
+                        labels.add(label(s));
+                    }
+
+                    lines.add(list(ModuleChat.body().value(group.size()).text(" staff ").append(groupVerb).text(": "), labels));
+                } else {
+                    for (StaffList.Staff s : group) {
+                        ModuleChat.Body line = ModuleChat.body().append(label(s)).text(" ");
+                        verb.accept(line, s);
+                        lines.add(line);
+                    }
+                }
+            }
+        }
+
+        private static Text label(StaffList.Staff s) {
+            return label(s.name, s.rank);
+        }
+
+        private static Text label(String name, String rank) {
+            return ModuleChat.body().name(NameFilter.apply(name)).text(" (" + rank + ")").build();
+        }
+
+        private static String note(StaffList.Staff s) {
+            return switch (s.presence) {
+                case ONLINE -> null;
+                case SPECTATOR -> "spectating";
+                case VANISHED -> "vanished";
+            };
+        }
+
+        private static ModuleChat.Body list(ModuleChat.Body body, List<Text> parts) {
+            for (int i = 0; i < parts.size(); i++) {
+                if (i > 0) {
+                    body.text(", ");
+                }
+
+                body.append(parts.get(i));
+            }
+
+            return body;
+        }
+
+        static ModuleChat.Body switchedTo(ModuleChat.Body body, String mode) {
+            if (mode == null) {
+                return body.text("switched game mode");
+            } else {
+                body.text("switched to ");
+                if (GameMode.SPECTATOR.getId().equals(mode)) {
+                    return body.danger(mode);
+                } else {
+                    return GameMode.CREATIVE.getId().equals(mode) ? body.warn(mode) : body.name(mode);
+                }
+            }
+        }
+        private static final class Changes {
+            final List<StaffList.Staff> joined = new ArrayList<>();
+            final List<StaffList.Staff> changed = new ArrayList<>();
+            final List<StaffList.Staff> left = new ArrayList<>();
+
+            boolean isEmpty() {
+                return this.joined.isEmpty() && this.changed.isEmpty() && this.left.isEmpty();
+            }
+        }
+        private record Classified(String name, Text display, Team team, Text prefix, Text suffix, StaffMatcher.Match match) {
+            boolean isFor(String name, Text display, Team team, Text prefix, Text suffix) {
+                return this.display == display && this.team == team && this.prefix == prefix && this.suffix == suffix && this.name.equals(name);
+            }
+        }
+        private record GameModeSwitch(UUID id, GameMode mode) {
+        }
+        public record HudList(List<StaffList.HudRow> rows, int more) {
+            static final StaffList.HudList EMPTY = new StaffList.HudList(List.of(), 0);
+        }
+        public record HudRow(
+            String name,
+            UUID id,
+            StaffList.Presence presence,
+            boolean watching,
+            long watchingForMs,
+            boolean nearby,
+            float distance,
+            float alertLevel,
+            boolean nameHidden
+        ) {
+            public String watchingFor() {
+                return this.watching ? StaffList.formatAge(this.watchingForMs) : "";
+            }
+
+            public String distanceLabel() {
+                return this.nearby ? Math.round(this.distance) + "m" : "";
+            }
+        }
+        public static enum Presence {
+            ONLINE,
+            SPECTATOR,
+            VANISHED;
+        }
+        private static final class Sighting {
+            long provenAt;
+            long watchingSince;
+            long alertedAt;
+            long highlightUntil;
+            boolean nearby;
+            float distance;
+            long bodyLostAt;
+            int bodyTick;
+            int switchAlertTick = -1;
+            boolean switchedToSpectator;
+            long untrackedSince;
+
+            boolean marked(long now) {
+                return this.nearby || this.provenAt != 0L && now - this.provenAt < 600000L;
+            }
+
+            void prove(long now) {
+                if (!this.watching(now)) {
+                    this.watchingSince = now;
+                }
+
+                this.provenAt = now;
+            }
+
+            boolean watching(long now) {
+                return this.nearby || this.provenAt != 0L && now - this.provenAt < 10000L;
+            }
+
+            boolean coolingDown(long now) {
+                return this.alertedAt != 0L && now - this.alertedAt < 120000L;
+            }
+        }
+        private static final class Staff {
+            final UUID id;
+            String name = "";
+            String rank = "";
+            int seniority;
+            StaffList.Presence presence = StaffList.Presence.ONLINE;
+            int offTabScans;
+
+            Staff(UUID id) {
+                this.id = id;
+            }
+
+            void update(String name, StaffMatcher.Match rank, StaffList.Presence presence) {
+                this.name = name;
+                this.rank = rank.rank();
+                this.seniority = rank.seniority();
+                this.presence = presence;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ staff live
+
+    private final StaffLive live = new StaffLive();
+    private boolean liveWasOn;
+
+    @EventHandler
+    private void onLiveTick(TickEvent.Post event) {
+        boolean on = isActive() && staffLive.get();
+        if (on && !liveWasOn) live.onEnable();
+        else if (!on && liveWasOn) live.onDisable();
+        liveWasOn = on;
+    }
+
+    /** Live streams in the panel: who, where and for how long, then the stream title. */
+    private void drawLive() {
+        java.util.List<StaffLive.Live> rows = live.rows();
+        if (rows.isEmpty() || mc.player == null) return;
+        var text = meteordevelopment.meteorclient.renderer.text.TextRenderer.get();
+        double lineH = text.getHeight() + 1;
+        long now = System.currentTimeMillis();
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (StaffLive.Live row : rows) {
+            lines.add(row.who() + "  " + row.platform() + "  ·  " + StaffLive.ago(now - row.since()));
+            if (row.title() != null && !row.title().isBlank()) lines.add("  " + StaffLive.shorten(row.title()));
+        }
+        String header = "LIVE (" + rows.size() + ")";
+        double w = text.getWidth(header);
+        for (String l : lines) w = Math.max(w, text.getWidth(l) + 8);
+        double x = panelX.get() + 240, y = panelY.get();
+        Renderer2D.COLOR.begin();
+        Renderer2D.COLOR.quad(x - 3, y - 3, w + 8, lineH * (lines.size() + 1) + 6, new Color(0, 0, 0, 140));
+        Renderer2D.COLOR.render();
+        text.beginBig();
+        text.render(header, x, y, new Color(255, 69, 58, 255));
+        int i = 1;
+        for (String l : lines) text.render(l, x, y + lineH * i++, new Color(255, 255, 255, 255));
+        text.end();
+    }
+
+    /** Staff live: checks DonutSMP staff YouTube and TikTok channels in the background and says when one goes live, with a watch link, a chime, and a panel line while they stay live. */
+    final class StaffLive {
+        private static final Logger LOGGER = LoggerFactory.getLogger("Shama");
+        private static final String BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+        private static final Pattern CHANNEL = Pattern.compile("^(yt|tt):@?([A-Za-z0-9._-]+)$", 2);
+        private static final String CANONICAL = "<link rel=\"canonical\" href=\"";
+        private static final String LIVE_NOW = "\"isLiveNow\":true";
+        private static final String META_TITLE = "<meta name=\"title\" content=\"";
+        private static final String START = "\"startTimestamp\":\"";
+        private static final int MAX_TITLE_CHARS = 48;
+
+
+        private final HttpClient http = HttpClient.newBuilder().followRedirects(Redirect.NORMAL).connectTimeout(Duration.ofSeconds(10L)).build();
+        private final Map<String, Boolean> live = new ConcurrentHashMap<>();
+        private final Map<String, StaffLive.Live> shown = new ConcurrentHashMap<>();
+        private volatile Thread worker;
+
+
+            void onEnable() {
+            this.live.clear();
+            this.shown.clear();
+            Thread thread = new Thread(this::run, "Shama Staff Live");
+            thread.setDaemon(true);
+            this.worker = thread;
+            thread.start();
+        }
+
+            void onDisable() {
+            Thread thread = this.worker;
+            this.worker = null;
+            if (thread != null) {
+                thread.interrupt();
+            }
+
+            this.shown.clear();
+        }
+
+        private void run() {
+            long next = 0L;
+
+            while (this.worker == Thread.currentThread()) {
+                if (System.currentTimeMillis() >= next) {
+                    Set<String> keys = new HashSet<>();
+
+                    for (StaffLive.Channel channel : this.channels()) {
+                        if (this.worker != Thread.currentThread()) {
+                            return;
+                        }
+
+                        keys.add(channel.key());
+                        this.check(channel);
+                    }
+
+                    this.live.keySet().retainAll(keys);
+                    this.shown.keySet().retainAll(keys);
+                    next = System.currentTimeMillis() + (long)(svInterval.get().floatValue() * 1000.0F);
+                }
+
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException var6) {
+                    return;
+                }
+            }
+        }
+
+        private List<StaffLive.Channel> channels() {
+            List<StaffLive.Channel> out = new ArrayList<>();
+
+            for (String entry : svChannels.get()) {
+                Matcher m = CHANNEL.matcher(entry.trim());
+                if (m.find()) {
+                    out.add(new StaffLive.Channel(m.group(1).equalsIgnoreCase("yt"), m.group(2)));
+                }
+            }
+
+            return out;
+        }
+
+        private void check(StaffLive.Channel channel) {
+            StaffLive.Stream stream;
+            try {
+                stream = channel.youtube() ? this.youtube(channel.handle()) : this.tiktok(channel.handle());
+            } catch (InterruptedException var4) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception var5) {
+                LOGGER.debug("[Staff Live] check of {} failed: {}", channel.key(), var5.toString());
+                return;
+            }
+
+            if (stream != null) {
+                Boolean was = this.live.put(channel.key(), stream.live());
+                if (stream.live() && !Boolean.TRUE.equals(was)) {
+                    this.announce(channel, stream);
+                }
+
+                if (!stream.live()) {
+                    this.shown.remove(channel.key());
+                }
+            }
+        }
+
+        private StaffLive.Stream youtube(String handle) throws Exception {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("https://www.youtube.com/@" + handle + "/live"))
+                .timeout(Duration.ofSeconds(20L))
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Accept-Encoding", "gzip")
+                .header("Cookie", "SOCS=CAI; CONSENT=YES+")
+                .build();
+            HttpResponse<InputStream> response = this.http.send(request, BodyHandlers.ofInputStream());
+
+            StaffLive.Stream var19;
+            try (InputStream raw = response.body()) {
+                if (response.statusCode() != 200) {
+                    return null;
+                }
+
+                boolean gzip = response.headers().firstValue("Content-Encoding").map(v -> v.equalsIgnoreCase("gzip")).orElse(false);
+                Reader in = new InputStreamReader((InputStream)(gzip ? new GZIPInputStream(raw) : raw), StandardCharsets.UTF_8);
+                char[] buffer = new char[16384];
+                StringBuilder window = new StringBuilder();
+                String watch = null;
+                String title = null;
+                boolean liveNow = false;
+
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    window.append(buffer, 0, n);
+                    if (watch == null) {
+                        String href = after(window, "<link rel=\"canonical\" href=\"");
+                        if (href != null) {
+                            if (!href.contains("/watch?v=")) {
+                                return StaffLive.Stream.OFFLINE;
+                            }
+
+                            watch = href;
+                        }
+                    }
+
+                    if (watch != null && title == null) {
+                        title = after(window, "<meta name=\"title\" content=\"");
+                    }
+
+                    if (watch != null && !liveNow) {
+                        liveNow = window.indexOf("\"isLiveNow\":true") >= 0;
+                    }
+
+                    if (liveNow) {
+                        String start = after(window, "\"startTimestamp\":\"");
+                        if (start != null || window.length() > 4096) {
+                            return new StaffLive.Stream(true, clean(title), watch, null, parseStart(start));
+                        }
+                    } else if (window.length() > 4096) {
+                        window.delete(0, window.length() - 512);
+                    }
+                }
+
+                var19 = liveNow ? new StaffLive.Stream(true, clean(title), watch, null, 0L) : StaffLive.Stream.OFFLINE;
+            }
+
+            return var19;
+        }
+
+        private StaffLive.Stream tiktok(String user) throws Exception {
+            String url = "https://www.tiktok.com/api-live/user/room/?aid=1988&app_language=en&app_name=tiktok_web&sourceType=54&uniqueId="
+                + URLEncoder.encode(user, StandardCharsets.UTF_8);
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(20L))
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")
+                .header("Accept", "application/json")
+                .build();
+            HttpResponse<String> response = this.http.send(request, BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                return null;
+            } else {
+                JsonElement body = JsonParser.parseString(response.body());
+                if (!body.isJsonObject()) {
+                    return null;
+                } else {
+                    JsonObject data = object(body.getAsJsonObject(), "data");
+                    JsonObject room = object(data, "liveRoom");
+                    if (room != null && room.has("status")) {
+                        boolean on = room.get("status").getAsInt() == 2;
+                        JsonObject owner = object(data, "user");
+                        String nick = owner != null && owner.has("nickname") ? owner.get("nickname").getAsString() : null;
+                        String title = room.has("title") ? room.get("title").getAsString() : null;
+                        long started = room.has("startTime") ? room.get("startTime").getAsLong() * 1000L : 0L;
+                        return new StaffLive.Stream(on, clean(title), "https://www.tiktok.com/@" + user + "/live", nick, started);
+                    } else {
+                        return null;
+                    }
+                }
+            }
+        }
+
+        private void announce(StaffLive.Channel channel, StaffLive.Stream stream) {
+            String url = stream.link() != null ? stream.link() : "https://www.youtube.com/@" + channel.handle() + "/live";
+            String who = stream.nick() != null && !stream.nick().equalsIgnoreCase(channel.handle())
+                ? channel.handle() + " (" + stream.nick() + ")"
+                : channel.handle();
+            String platform = channel.youtube() ? "YouTube" : "TikTok";
+            long now = System.currentTimeMillis();
+            long since = stream.started() > 0L && stream.started() <= now ? stream.started() : now;
+            this.shown.putIfAbsent(channel.key(), new StaffLive.Live(who, platform, stream.title(), since, now));
+            LOGGER.info("[Staff Live] {} is live on {}", who, platform);
+            MinecraftClient mc = MinecraftClient.getInstance();
+            mc.execute(() -> {
+                if ((isActive() && staffLive.get()) && mc.player != null) {
+                    ModuleChat.Body body = ModuleChat.body().name(who).text(" is ").danger("LIVE").text(" on " + platform);
+                    if (stream.title() != null && !stream.title().isBlank()) {
+                        body.text(": " + stream.title());
+                    }
+
+                    body.text(" ").append(Text.literal("[watch]").styled(style -> style.withClickEvent(new OpenUrl(URI.create(url))).withUnderline(true)));
+                    ModuleChat.send(StaffDetector.this, body);
+                    if (StaffDetector.this.chatFeedback) {
+                        mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_CHIME, 1.25F));
+                    }
+                }
+            });
+        }
+
+        List<StaffLive.Live> rows() {
+            return !(isActive() && staffLive.get()) ? List.of() : this.shown.values().stream().sorted(Comparator.comparingLong(StaffLive.Live::shownAt)).toList();
+        }
+
+        static String shorten(String title) {
+            return title.length() <= 48 ? title : title.substring(0, 47).stripTrailing() + "…";
+        }
+
+        static String ago(long ms) {
+            long m = ms / 60000L;
+            return m < 1L ? "now" : (m < 60L ? m + "m" : m / 60L + "h " + m % 60L + "m");
+        }
+
+        private static String after(CharSequence s, String marker) {
+            String text = s.toString();
+            int at = text.indexOf(marker);
+            int end = at < 0 ? -1 : text.indexOf(34, at + marker.length());
+            return end < 0 ? null : text.substring(at + marker.length(), end);
+        }
+
+        private static String clean(String s) {
+            if (s == null) {
+                return null;
+            } else {
+                s = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+                StringBuilder out = new StringBuilder(s.length());
+                s.codePoints().filter(cp -> cp >= 32 && cp < 8192 || cp >= 8208 && cp < 9728).forEach(out::appendCodePoint);
+                return out.toString().replaceAll("\\s+", " ").trim();
+            }
+        }
+
+        private static long parseStart(String iso) {
+            try {
+                return iso == null ? 0L : OffsetDateTime.parse(iso).toInstant().toEpochMilli();
+            } catch (RuntimeException var2) {
+                return 0L;
+            }
+        }
+
+        private static JsonObject object(JsonObject parent, String key) {
+            if (parent == null) {
+                return null;
+            } else {
+                JsonElement element = parent.get(key);
+                return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
+            }
+        }
+        private record Channel(boolean youtube, String handle) {
+            String key() {
+                return (this.youtube ? "yt:" : "tt:") + this.handle.toLowerCase(Locale.ROOT);
+            }
+        }
+        private record Live(String who, String platform, String title, long since, long shownAt) {
+        }
+        private record Stream(boolean live, String title, String link, String nick, long started) {
+            static final StaffLive.Stream OFFLINE = new StaffLive.Stream(false, null, null, null, 0L);
+        }
+    }
 }

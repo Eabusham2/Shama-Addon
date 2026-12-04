@@ -16,6 +16,7 @@ import shama.addon.commands.TravelCommand;
 import shama.addon.commands.MirrorCommand;
 import shama.addon.modules.Mirror;
 import shama.addon.modules.PvpBot;
+import shama.addon.modules.Performance;
 import shama.addon.modules.Autoer;
 import shama.addon.modules.ChunkFinder;
 import shama.addon.modules.Miner;
@@ -238,6 +239,7 @@ public class ShamaAddon extends MeteorAddon {
         Modules.get().add(new HideChat());
         Modules.get().add(new Swarm());
         Modules.get().add(new PvpBot());
+        Modules.get().add(new Performance());
 
         Hud.get().register(shama.addon.hud.RadarHud.INFO);
         Hud.get().register(shama.addon.hud.LightHud.INFO);
