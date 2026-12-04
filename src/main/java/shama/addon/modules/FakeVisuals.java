@@ -14,7 +14,6 @@ import net.minecraft.network.packet.c2s.play.CommandExecutionC2SPacket;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
