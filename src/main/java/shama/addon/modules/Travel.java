@@ -22,6 +22,53 @@ import shama.addon.util.Highways;
 
 import java.util.ArrayList;
 import java.util.List;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.objects.Object2IntMap.Entry;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Predicate;
+import meteordevelopment.meteorclient.events.packets.PacketEvent;
+import meteordevelopment.meteorclient.settings.StringSetting;
+import meteordevelopment.meteorclient.systems.modules.Modules;
+import meteordevelopment.meteorclient.systems.modules.misc.AutoReconnect;
+import net.minecraft.client.gui.screen.ingame.HandledScreen;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.FireworksComponent;
+import net.minecraft.enchantment.Enchantment;
+import net.minecraft.enchantment.Enchantments;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.mob.Monster;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.text.Text;
+import net.minecraft.util.Hand;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult.Type;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext.FluidHandling;
+import net.minecraft.world.RaycastContext.ShapeType;
+import net.minecraft.world.RaycastContext;
+import shama.addon.ShamaAddon;
+import shama.addon.donut.Sniper.AhPurchase;
+import shama.addon.util.Autopilot.Eater;
+import shama.addon.util.Autopilot.ElytraFlight;
+import shama.addon.util.Autopilot.Hands;
+import shama.addon.util.Bridge.ModuleChat;
+import shama.addon.pvp.PvpKit.Aim;
 
 /**
  * Travel — Baritone takes you to a position.
@@ -36,6 +83,10 @@ import java.util.List;
  *
  * Baritone does all of the walking, mining and pillaring. Baritone is optional: without it this
  * module tells you so and switches itself off.
+ *
+ * With the elytra autopilot on it flies there instead: rockets up to cruising height, glides toward the
+ * target, finds a safe spot and lands, repairing the elytra with XP, eating, and buying rockets and XP
+ * bottles from /ah on the way.
  */
 public class Travel extends Module {
     public enum Coords { Overworld, Nether }
@@ -136,9 +187,25 @@ public class Travel extends Module {
         .name("stuck-after").description("Seconds without real progress before the current goal is handed to Baritone again. After three tries without progress a point on the way is skipped; the destination itself is never skipped — the trip stops and tells you instead.")
         .defaultValue(45).min(10).sliderRange(15, 180).build());
 
+
+    private final SettingGroup sgEa = settings.createGroup("Elytra autopilot");
+    private final Setting<Boolean> elytraAutopilot = sgEa.add(new BoolSetting.Builder().name("elytra-autopilot").description("Fly there with an elytra and rockets instead of walking with Baritone, then land at the target. Repairs the elytra with XP, eats, and buys rockets and XP bottles from /ah on the way. Overworld and End only.").defaultValue(false).build());
+    private final Setting<String> eaTarget = sgEa.add(new StringSetting.Builder().name("elytra-target").description("Where to fly, as x z (12k -3.5k works too). Leave it empty to fly to x and z above.").defaultValue("").visible(elytraAutopilot::get).build());
+    private final Setting<Integer> eaAltitude = sgEa.add(new IntSetting.Builder().name("cruise-altitude").description("Height to cruise at.").defaultValue(290).range(180, 320).sliderRange(180, 320).visible(elytraAutopilot::get).build());
+    private final Setting<Boolean> eaMend = sgEa.add(new BoolSetting.Builder().name("repair-with-xp").description("Repair the elytra with XP bottles when it runs low.").defaultValue(true).visible(elytraAutopilot::get).build());
+    private final Setting<Boolean> eaBuyRockets = sgEa.add(new BoolSetting.Builder().name("buy-rockets").description("Buy rockets from /ah when you run low.").defaultValue(true).visible(elytraAutopilot::get).build());
+    private final Setting<Integer> eaRocketStacks = sgEa.add(new IntSetting.Builder().name("rocket-stacks").description("How many stacks of rockets to buy each time.").defaultValue(3).range(1, 3).sliderRange(1, 3).visible(() -> elytraAutopilot.get() && eaBuyRockets.get()).build());
+    private final Setting<String> eaRocketPrice = sgEa.add(new StringSetting.Builder().name("rocket-price").description("Most to pay for a stack of 64 rockets, e.g. 60k.").defaultValue("60k").visible(() -> elytraAutopilot.get() && eaBuyRockets.get()).build());
+    private final Setting<Boolean> eaBuyXp = sgEa.add(new BoolSetting.Builder().name("buy-xp").description("Buy XP bottles from /ah when you run low.").defaultValue(true).visible(elytraAutopilot::get).build());
+    private final Setting<Integer> eaXpStacks = sgEa.add(new IntSetting.Builder().name("xp-stacks").description("How many stacks of XP bottles to buy each time.").defaultValue(2).range(1, 3).sliderRange(1, 3).visible(() -> elytraAutopilot.get() && eaBuyXp.get()).build());
+    private final Setting<String> eaXpPrice = sgEa.add(new StringSetting.Builder().name("xp-price").description("Most to pay for a stack of 64 XP bottles, e.g. 450k.").defaultValue("450k").visible(() -> elytraAutopilot.get() && eaBuyXp.get()).build());
+    private final Setting<String> eaTripLimit = sgEa.add(new StringSetting.Builder().name("trip-spend-limit").description("Most to spend on the whole trip, e.g. 2m. 0 means no limit.").defaultValue("2m").visible(elytraAutopilot::get).build());
+    private final Setting<Boolean> eaDisconnect = sgEa.add(new BoolSetting.Builder().name("disconnect-on-arrival").description("Leave the server when you arrive.").defaultValue(true).visible(elytraAutopilot::get).build());
+    private final Setting<Boolean> eaStatus = sgEa.add(new BoolSetting.Builder().name("status-line").description("Show a status line above the hotbar while flying.").defaultValue(true).visible(elytraAutopilot::get).build());
+
     public Travel() {
         super(shama.addon.ShamaAddon.MOVEMENT, "travel++",
-            "Baritone takes you to a position — straight there, or through the Nether along the highways, mining through or digging the highway out as it goes.");
+            "Baritone takes you to a position — straight there, or through the Nether along the highways, mining through or digging the highway out as it goes. Or fly there with the elytra autopilot, which lands, repairs, eats and restocks on the way.");
     }
 
     // ---------------------------------------------------------------- state
@@ -162,9 +229,17 @@ public class Travel extends Module {
     private long phaseAt, progressAt, settleUntil, digStartedAt;
     private double progressX, progressZ;
     private String status = "";
+    private final ElytraAutopilot autopilot = new ElytraAutopilot();
+    private boolean flying;
 
     @Override
     public void onActivate() {
+        flying = elytraAutopilot.get();
+        if (flying) {
+            status = "elytra";
+            autopilot.onEnable();
+            return;
+        }
         if (!BaritoneUtils.IS_AVAILABLE) {
             Chat.error("[travel] Baritone is not installed, so there is nothing to do the walking.");
             toggle();
@@ -183,6 +258,11 @@ public class Travel extends Module {
 
     @Override
     public void onDeactivate() {
+        if (flying) {
+            flying = false;
+            autopilot.onDisable();
+            return;
+        }
         if (BaritoneUtils.IS_AVAILABLE) {
             BaritoneBridge.stop();
             BaritoneBridge.restoreTravel();
@@ -237,6 +317,7 @@ public class Travel extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
+        if (flying) return;
         if (mc.player == null || mc.world == null) return;
         long now = System.currentTimeMillis();
 
@@ -595,5 +676,1635 @@ public class Travel extends Module {
         if (in != null) coordsIn.set(in);
         if (isActive()) toggle();
         toggle();
+    }
+
+    @EventHandler
+    private void onAutopilotTick(TickEvent.Pre event) {
+        if (flying && autopilot.ticking) autopilot.tick();
+    }
+
+    @EventHandler
+    private void onAutopilotPacket(PacketEvent.Receive event) {
+        if (flying) autopilot.onPacketReceive(event);
+    }
+
+    /** Elytra autopilot: the old client's flight bot. Flies an elytra with rockets to the target and lands there, repairing with XP, eating and buying rockets and XP bottles from /ah on the way. */
+    private final class ElytraAutopilot {
+        private static final Predicate<ItemStack> ROCKET = ElytraAutopilot::plainRocket;
+        private static final Predicate<ItemStack> XP = stack -> stack.isOf(Items.EXPERIENCE_BOTTLE);
+        private static final float URGENT_TURN = 27.0F;
+        private static final int ROCKET_GAP = 10;
+        private static final double ROCKET_RAY = 10.0;
+        private static final double LOADED_AHEAD = 110.0;
+        private static final double ARRIVE_RANGE = 30.0;
+        private static final double TOUCHDOWN_RANGE = 72.0;
+        private static final double GLIDE_SLOPE = 0.095;
+        private static final double MIN_CLEAR = 14.0;
+        private static final int SETBACK_WINDOW = 200;
+        private static final int SETBACK_HOLD = 60;
+        private static final int STALL_TICKS = 900;
+        private static final double STALL_GAIN = 60.0;
+        private static final int MAX_STALLS = 6;
+        private static final int BUY_RETRY = 6000;
+        private static final int VERIFY_TICKS = 60;
+        private static final int MEND_STALL = 200;
+        private static final int WATER_LIMIT = 1200;
+
+        private volatile int setbacksReceived;
+        private boolean ticking;
+        private ElytraAutopilot.State state = ElytraAutopilot.State.PREPARE;
+        private ElytraAutopilot.Job job = ElytraAutopilot.Job.ARRIVE;
+        private ElytraAutopilot.Task task = ElytraAutopilot.Task.NONE;
+        private int tick;
+        private int stateTicks;
+        private int taskTicks;
+        private double destX;
+        private double destZ;
+        private RegistryKey<World> dimension;
+        private ClientPlayNetworkHandler connection;
+        private boolean pauseWas;
+        private boolean pauseSaved;
+        private String stopReason;
+        private int boostUntil;
+        private int lastRocket = -1000;
+        private int rocketHoldUntil;
+        private int seenSetbacks;
+        private final IntArrayList recentSetbacks = new IntArrayList();
+        private int eatLockUntil;
+        private boolean eatingInFlight;
+        private boolean climbing;
+        private ElytraFlight.Plan plan;
+        private int planTick = -1000;
+        private float bandJitter;
+        private float glideJitter;
+        private double bestDistance;
+        private int progressTick;
+        private int stalls;
+        private double altitudeBump;
+        private BlockPos spot;
+        private int nextSpotSearch;
+        private int spotSearches;
+        private final List<BlockPos> banned = new ArrayList<>();
+        private int goArounds;
+        private boolean spiralling;
+        private double bestDrop;
+        private int dropTick;
+        private int takeoffTries;
+        private int jumps;
+        private int jumpTick = -1000;
+        private float escapeYaw = Float.NaN;
+        private int swapTick = -1000;
+        private int waterTicks;
+        private Eater eater;
+        private int mendBest;
+        private int mendGainTick;
+        private int mendFailures;
+        private final EnumSet<ElytraAutopilot.Task> doneTasks = EnumSet.noneOf(ElytraAutopilot.Task.class);
+        private AhPurchase purchase;
+        private Item purchaseItem;
+        private int purchaseBefore;
+        private int verifyUntil;
+        private final Map<Item, Integer> nextBuy = new HashMap<>();
+        private final Map<Item, Integer> buyFails = new HashMap<>();
+        private long spent;
+        private int rocketsUsed;
+        private int pitStops;
+        private double flown;
+        private Vec3d lastPos;
+        private long startedAt;
+        void onEnable() {
+            ClientPlayerEntity player = mc.player;
+            if (player != null && mc.world != null && mc.getNetworkHandler() != null) {
+                double[] xz = eaTarget.get().isBlank() ? Travel.this.targetHere() : parseTarget(eaTarget.get());
+                if (xz == null) {
+                    this.say(ModuleChat.body().warn("Set the Target first").text(" (\"x z\", e.g. 12000 -3500)."));
+                    Travel.this.toggle();
+                } else if (mc.world.getRegistryKey() == World.NETHER) {
+                    this.say(ModuleChat.body().warn("The nether roof is no place for this").text("; the overworld and the end only."));
+                    Travel.this.toggle();
+                } else if (!usable(chest(player)) && !Hands.has(player, ElytraAutopilot::usable)) {
+                    this.say(ModuleChat.body().warn("No usable elytra").text(" worn or in the inventory."));
+                    Travel.this.toggle();
+                } else if (count(player, ROCKET) == 0 && !eaBuyRockets.get()) {
+                    this.say(ModuleChat.body().warn("No rockets").text(" (plain ones, without stars), and buying them is off."));
+                    Travel.this.toggle();
+                } else {
+                    this.destX = Math.floor(xz[0]) + 0.5;
+                    this.destZ = Math.floor(xz[1]) + 0.5;
+                    this.dimension = mc.world.getRegistryKey();
+                    this.connection = mc.getNetworkHandler();
+                    this.reset();
+                    this.pauseWas = mc.options.pauseOnLostFocus;
+                    this.pauseSaved = true;
+                    mc.options.pauseOnLostFocus = false;
+                    this.lastPos = player.getEntityPos();
+                    this.startedAt = System.currentTimeMillis();
+                    this.say(
+                        ModuleChat.body()
+                            .text("Flying to ")
+                            .coords((int)Math.floor(this.destX), 0, (int)Math.floor(this.destZ))
+                            .text(", " + Math.round(this.distance(player)) + " blocks away.")
+                    );
+                    ShamaAddon.LOG
+                        .info(
+                            "[Elytra Autopilot] start at {} to {} {} ({} blocks)",
+                            new Object[]{player.getBlockPos().toShortString(), Math.floor(this.destX), Math.floor(this.destZ), Math.round(this.distance(player))}
+                        );
+                    this.ticking = true;
+                }
+            } else {
+                this.say(ModuleChat.body().warn("Join a world first."));
+                Travel.this.toggle();
+            }
+        }
+        void onDisable() {
+            this.ticking = false;
+            this.releaseKeys();
+            if (this.purchase != null) {
+                this.purchase.cancel();
+            }
+
+            this.purchase = null;
+            if (this.eater != null) {
+                this.eater.release(mc);
+            }
+
+            this.eater = null;
+            if (this.pauseSaved) {
+                mc.options.pauseOnLostFocus = this.pauseWas;
+            }
+
+            this.pauseSaved = false;
+        }
+
+        private void reset() {
+            this.state = ElytraAutopilot.State.PREPARE;
+            this.job = ElytraAutopilot.Job.ARRIVE;
+            this.task = ElytraAutopilot.Task.NONE;
+            this.tick = this.stateTicks = this.taskTicks = 0;
+            this.stopReason = null;
+            this.boostUntil = 0;
+            this.lastRocket = -1000;
+            this.rocketHoldUntil = 0;
+            this.seenSetbacks = this.setbacksReceived;
+            this.recentSetbacks.clear();
+            this.eatLockUntil = 0;
+            this.eatingInFlight = false;
+            this.climbing = false;
+            this.plan = null;
+            this.planTick = -1000;
+            this.bestDistance = Double.MAX_VALUE;
+            this.progressTick = 0;
+            this.stalls = 0;
+            this.altitudeBump = 0.0;
+            this.spot = null;
+            this.nextSpotSearch = 0;
+            this.spotSearches = 0;
+            this.banned.clear();
+            this.goArounds = 0;
+            this.spiralling = false;
+            this.takeoffTries = this.jumps = 0;
+            this.jumpTick = -1000;
+            this.escapeYaw = Float.NaN;
+            this.swapTick = -1000;
+            this.waterTicks = 0;
+            this.eater = null;
+            this.mendFailures = 0;
+            this.doneTasks.clear();
+            this.purchase = null;
+            this.purchaseItem = null;
+            this.verifyUntil = 0;
+            this.nextBuy.clear();
+            this.buyFails.clear();
+            this.spent = 0L;
+            this.rocketsUsed = 0;
+            this.pitStops = 0;
+            this.flown = 0.0;
+            this.newJitter();
+        }
+        void onPacketReceive(meteordevelopment.meteorclient.events.packets.PacketEvent.Receive event) {
+            if (event.packet instanceof PlayerPositionLookS2CPacket) {
+                this.setbacksReceived++;
+            }
+        }
+
+        private void tick() {
+            this.tick++;
+            this.stateTicks++;
+            ClientPlayerEntity player = mc.player;
+            ClientWorld level = mc.world;
+            if (player == null || level == null || mc.interactionManager == null || mc.getNetworkHandler() != this.connection) {
+                Travel.this.toggle();
+            } else if (level.getRegistryKey() != this.dimension) {
+                this.say(ModuleChat.body().warn("Left the dimension").text(", the flight is off."));
+                Travel.this.toggle();
+            } else if (player.isDead()) {
+                this.say(ModuleChat.body().danger("Died on the way").text(" at ").coords(player.getBlockX(), player.getBlockY(), player.getBlockZ()).text("."));
+                Travel.this.toggle();
+            } else {
+                this.releaseKeys();
+                this.bookkeeping(player);
+                if (eaStatus.get() && this.tick % 20 == 0) {
+                    this.showStatus(player);
+                }
+
+                if (this.state == ElytraAutopilot.State.TAKEOFF || this.state == ElytraAutopilot.State.SERVICE || !this.emergencyDeploy(player)) {
+                    if (!this.midAirSwap(player)) {
+                        switch (this.state) {
+                            case PREPARE:
+                                this.prepare(player);
+                                break;
+                            case TAKEOFF:
+                                this.takeoff(player, level);
+                                break;
+                            case CLIMB:
+                                this.climb(player, level);
+                                break;
+                            case CRUISE:
+                                this.cruise(player, level);
+                                break;
+                            case DESCEND:
+                                this.descend(player, level);
+                                break;
+                            case LAND:
+                                this.land(player, level);
+                                break;
+                            case SERVICE:
+                                this.service(player, level);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void go(ElytraAutopilot.State next) {
+            if (next == ElytraAutopilot.State.TAKEOFF) {
+                this.takeoffTries++;
+                this.jumps = 0;
+                this.escapeYaw = Float.NaN;
+            }
+
+            if (next == ElytraAutopilot.State.CRUISE) {
+                this.takeoffTries = 0;
+            }
+
+            if (next == ElytraAutopilot.State.DESCEND || next == ElytraAutopilot.State.LAND) {
+                this.plan = null;
+            }
+
+            this.state = next;
+            this.stateTicks = 0;
+        }
+
+        private void releaseKeys() {
+            mc.options.jumpKey.setPressed(false);
+            mc.options.forwardKey.setPressed(false);
+            mc.options.useKey.setPressed(false);
+        }
+
+        private void bookkeeping(ClientPlayerEntity player) {
+            Vec3d now = player.getEntityPos();
+            if (this.lastPos != null && player.isGliding() && now.distanceTo(this.lastPos) < 20.0) {
+                this.flown = this.flown + now.distanceTo(this.lastPos);
+            }
+
+            this.lastPos = now;
+            if (!player.isTouchingWater()) {
+                this.waterTicks = 0;
+            }
+
+            int got = this.setbacksReceived;
+
+            while (this.seenSetbacks != got) {
+                this.seenSetbacks++;
+                if (player.isGliding()) {
+                    this.recentSetbacks.add(this.tick);
+                }
+            }
+
+            this.recentSetbacks.removeIf(at -> this.tick - at > 200);
+            if (this.recentSetbacks.size() >= 3) {
+                this.rocketHoldUntil = this.tick + 60;
+                this.boostUntil = 0;
+                this.recentSetbacks.clear();
+                ShamaAddon.LOG.info("[Elytra Autopilot] setbacks, rockets held for {} ticks", 60);
+            }
+
+            if (this.eatingInFlight && (!player.isGliding() || !Eater.hungry(player) && !player.isUsingItem())) {
+                this.eatingInFlight = false;
+            }
+        }
+
+        private boolean emergencyDeploy(ClientPlayerEntity player) {
+            if (player.isGliding() || player.isOnGround() || player.isTouchingWater() || player.isClimbing() || !usable(chest(player))) {
+                return false;
+            } else if (this.state != ElytraAutopilot.State.PREPARE && !(player.getVelocity().y > -0.5) && !(player.fallDistance < 3.0)) {
+                mc.options.jumpKey.setPressed(this.tick % 2 == 0);
+                Aim.turn(mc, player.getYaw(), 8.0F, 27.0F);
+                return true;
+            } else {
+                return false;
+            }
+        }
+
+        private boolean midAirSwap(ClientPlayerEntity player) {
+            if (player.isGliding() && this.tick - this.swapTick >= 6) {
+                int left = durability(chest(player));
+                if (left >= 0 && left <= 6) {
+                    PlayerInventory inventory = player.getInventory();
+
+                    for (int i = 0; i < 9; i++) {
+                        if (durability(inventory.getStack(i)) >= 20 && inventory.getStack(i).isOf(Items.ELYTRA)) {
+                            this.swapTick = this.tick;
+                            if (inventory.getSelectedSlot() != i) {
+                                inventory.setSelectedSlot(i);
+                            } else {
+                                mc.interactionManager.interactItem(player, Hand.MAIN_HAND);
+                            }
+
+                            return true;
+                        }
+                    }
+
+                    return false;
+                } else {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+        }
+
+        private void prepare(ClientPlayerEntity player) {
+            if (player.isTouchingWater()) {
+                this.swim(player);
+            } else if (player.isGliding()) {
+                this.go(ElytraAutopilot.State.CLIMB);
+            } else if (player.isOnGround()) {
+                if (mc.currentScreen instanceof HandledScreen && this.purchase == null) {
+                    player.closeHandledScreen();
+                }
+
+                if (!usable(chest(player))) {
+                    if (!Hands.has(player, ElytraAutopilot::usable)) {
+                        this.finish(false, "no usable elytra left");
+                    } else {
+                        if (Hands.hold(mc, player, ElytraAutopilot::usable) && this.stateTicks % 6 == 3) {
+                            mc.interactionManager.interactItem(player, Hand.MAIN_HAND);
+                        }
+                    }
+                } else if (this.distance(player) <= 30.0) {
+                    this.finish(true, null);
+                } else if (this.stateTicks >= 4) {
+                    ElytraAutopilot.Task next = this.nextTask(player);
+                    if (next != ElytraAutopilot.Task.NONE) {
+                        this.job = ElytraAutopilot.Job.SERVICE;
+                        this.go(ElytraAutopilot.State.SERVICE);
+                    } else if (count(player, ROCKET) == 0) {
+                        this.finish(false, "out of rockets");
+                    } else if (durability(chest(player)) < 30) {
+                        this.finish(false, "the elytra is nearly broken");
+                    } else if (!inHotbar(player, ROCKET)) {
+                        Hands.hold(mc, player, ROCKET);
+                    } else {
+                        this.job = ElytraAutopilot.Job.ARRIVE;
+                        this.go(ElytraAutopilot.State.TAKEOFF);
+                    }
+                }
+            }
+        }
+
+        private void takeoff(ClientPlayerEntity player, ClientWorld level) {
+            if (this.takeoffTries > 6) {
+                this.finish(false, "could not take off here");
+            } else if (player.isTouchingWater()) {
+                this.go(ElytraAutopilot.State.PREPARE);
+            } else if (player.isGliding()) {
+                this.go(ElytraAutopilot.State.CLIMB);
+            } else if (!inHotbar(player, ROCKET)) {
+                this.go(ElytraAutopilot.State.PREPARE);
+            } else {
+                Hands.hold(mc, player, ROCKET);
+                if (player.isOnGround()) {
+                    if (Float.isNaN(this.escapeYaw)) {
+                        this.escapeYaw = openSky(player, level) ? player.getYaw() : escapeHeading(player, level);
+                    }
+
+                    if (!Float.isNaN(this.escapeYaw) && this.escapeYaw != Float.NEGATIVE_INFINITY) {
+                        boolean open = openSky(player, level);
+                        float yaw = open ? player.getYaw() : this.escapeYaw;
+                        float pitch = open ? -88.0F : -35.0F;
+                        Aim.turn(mc, yaw, pitch, 22.0F);
+                        boolean aimed = Math.abs(MathHelper.wrapDegrees(player.getYaw() - yaw)) < 10.0F && Math.abs(player.getPitch() - pitch) < 10.0F;
+                        if (aimed && this.tick - this.jumpTick >= 14) {
+                            if (++this.jumps > 5) {
+                                this.finish(false, "could not get the elytra open");
+                                return;
+                            }
+
+                            mc.options.jumpKey.setPressed(true);
+                            this.jumpTick = this.tick;
+                        }
+                    } else {
+                        this.finish(false, "no open sky to take off into");
+                    }
+                } else {
+                    Aim.turn(mc, player.getYaw(), player.getPitch() < -60.0F ? player.getPitch() : -85.0F, 22.0F);
+                    if (player.getVelocity().y < 0.12 && this.tick - this.jumpTick >= 2) {
+                        mc.options.jumpKey.setPressed(this.tick % 2 == 0);
+                    }
+                }
+            }
+        }
+
+        private static boolean openSky(ClientPlayerEntity player, ClientWorld level) {
+            Box box = player.getBoundingBox().contract(0.02);
+
+            for (int up = 1; up <= 16; up++) {
+                if (!level.isSpaceEmpty(player, box.offset(0.0, up, 0.0))) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static float escapeHeading(ClientPlayerEntity player, ClientWorld level) {
+            if (!level.isSpaceEmpty(player, player.getBoundingBox().contract(0.02).offset(0.0, 2.2, 0.0))) {
+                return Float.NEGATIVE_INFINITY;
+            } else {
+                float[] offsets = new float[]{0.0F, 45.0F, -45.0F, 90.0F, -90.0F, 135.0F, -135.0F, 180.0F};
+
+                for (float offset : offsets) {
+                    float yaw = player.getYaw() + offset;
+                    Vec3d direction = Vec3d.fromPolar(-32.0F, yaw);
+                    Vec3d side = Vec3d.fromPolar(0.0F, yaw + 90.0F).multiply(0.35);
+                    Vec3d feet = player.getEntityPos();
+                    Vec3d[] starts = new Vec3d[]{
+                        feet.add(0.0, 1.2, 0.0), feet.add(0.0, 1.8, 0.0), feet.add(0.0, 1.2, 0.0).add(side), feet.add(0.0, 1.2, 0.0).subtract(side)
+                    };
+                    boolean clear = true;
+
+                    for (Vec3d start : starts) {
+                        BlockHitResult hit = level.raycast(
+                            new RaycastContext(start, start.add(direction.multiply(22.0)), ShapeType.COLLIDER, FluidHandling.NONE, player)
+                        );
+                        if (hit.getType() != Type.MISS) {
+                            clear = false;
+                            break;
+                        }
+                    }
+
+                    if (clear) {
+                        return yaw;
+                    }
+                }
+
+                return Float.NEGATIVE_INFINITY;
+            }
+        }
+
+        private void swim(ClientPlayerEntity player) {
+            if (++this.waterTicks > 1200) {
+                this.finish(false, "stuck in water");
+            } else {
+                mc.options.jumpKey.setPressed(true);
+                BlockPos shore = this.shore(player);
+                if (shore != null) {
+                    float yaw = ElytraFlight.bearing(player.getX(), player.getZ(), shore.getX() + 0.5, shore.getZ() + 0.5);
+                    Aim.turn(mc, yaw, 0.0F, 22.0F);
+                    mc.options.forwardKey.setPressed(Math.abs(MathHelper.wrapDegrees(player.getYaw() - yaw)) < 30.0F);
+                }
+            }
+        }
+
+        private BlockPos shore(ClientPlayerEntity player) {
+            ClientWorld level = mc.world;
+            int x0 = player.getBlockX();
+            int z0 = player.getBlockZ();
+
+            for (int r = 1; r <= 32; r++) {
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        if (Math.max(Math.abs(dx), Math.abs(dz)) == r) {
+                            int top = level.getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING, x0 + dx, z0 + dz);
+                            if (ElytraFlight.goodFloor(level, new BlockPos(x0 + dx, top - 1, z0 + dz))) {
+                                return new BlockPos(x0 + dx, top, z0 + dz);
+                            }
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private boolean flying(ClientPlayerEntity player) {
+            if (player.isGliding()) {
+                return true;
+            } else {
+                if (player.isTouchingWater()) {
+                    this.go(ElytraAutopilot.State.PREPARE);
+                } else if (player.isOnGround()) {
+                    if (this.state != ElytraAutopilot.State.DESCEND && this.state != ElytraAutopilot.State.LAND) {
+                        this.go(ElytraAutopilot.State.PREPARE);
+                    } else {
+                        this.touchdown(player);
+                    }
+                } else {
+                    mc.options.jumpKey.setPressed(this.tick % 2 == 0);
+                }
+
+                return false;
+            }
+        }
+
+        private void climb(ClientPlayerEntity player, ClientWorld level) {
+            if (this.flying(player)) {
+                double distance = this.distance(player);
+                double cruiseAt = this.cruiseAltitude(level, distance);
+                if (!this.supplyCheck(player, distance)) {
+                    if (!(player.getY() >= cruiseAt - 15.0) && this.stateTicks <= 600) {
+                        ElytraFlight.Terrain terrain = this.terrain(level);
+                        if (clearAround(player, terrain)) {
+                            Aim.turn(mc, player.getYaw(), -85.0F, 22.0F);
+                            if (player.getPitch() < -60.0F && !this.boosting() && this.rocketReady(player)) {
+                                this.fire(player);
+                            }
+                        } else if (terrain.surface(player.getX(), player.getZ()) > player.getY() + 1.5 && this.stateTicks < 200) {
+                            float yaw = !Float.isNaN(this.escapeYaw) && this.escapeYaw != Float.NEGATIVE_INFINITY ? this.escapeYaw : player.getYaw();
+                            Aim.turn(mc, yaw, -32.0F, 27.0F);
+                            if (Math.abs(player.getPitch() + 32.0F) < 12.0F && !this.boosting() && this.rocketReady(player)) {
+                                this.fire(player);
+                            }
+                        } else {
+                            this.steer(
+                                player,
+                                terrain,
+                                new ElytraFlight.Goal(
+                                    this.destX,
+                                    this.destZ,
+                                    cruiseAt,
+                                    14.0,
+                                    false,
+                                    this.rocketsAllowed(player, level, cruiseAt),
+                                    rocketCost(player),
+                                    9.0,
+                                    floor(level)
+                                ),
+                                false
+                            );
+                        }
+                    } else {
+                        this.go(distance <= this.descentStart(level, player) ? ElytraAutopilot.State.DESCEND : ElytraAutopilot.State.CRUISE);
+                    }
+                }
+            }
+        }
+
+        private void cruise(ClientPlayerEntity player, ClientWorld level) {
+            if (this.flying(player)) {
+                double distance = this.distance(player);
+                if (!this.supplyCheck(player, distance)) {
+                    if (!this.progressStalled(distance)) {
+                        if (distance <= this.descentStart(level, player)) {
+                            this.job = ElytraAutopilot.Job.ARRIVE;
+                            this.go(ElytraAutopilot.State.DESCEND);
+                        } else {
+                            double cruiseAt = this.cruiseAltitude(level, distance);
+                            ElytraFlight.Terrain terrain = this.terrain(level);
+                            if (this.eatInFlight(player)) {
+                                this.glideOn(player, terrain, cruiseAt, false);
+                            } else {
+                                boolean rockets = this.rocketsAllowed(player, level, cruiseAt);
+                                double need = this.terrainAhead(player, terrain, distance) + 14.0 + 4.0;
+                                double low = Math.max(need, cruiseAt - 45.0 + this.bandJitter);
+                                double high = Math.max(cruiseAt + 15.0 + this.bandJitter, low + 10.0);
+                                if (!this.climbing && player.getY() < low && (rockets || this.boosting())) {
+                                    this.climbing = true;
+                                }
+
+                                if (this.climbing && player.getY() >= high - 8.0) {
+                                    this.climbing = false;
+                                    this.newJitter();
+                                }
+
+                                if (this.climbing && !rockets && !this.boosting() && player.getVelocity().y < 0.05 && player.getPitch() < -37.0F) {
+                                    this.climbing = false;
+                                }
+
+                                this.glideOn(player, terrain, cruiseAt, rockets);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private void glideOn(ClientPlayerEntity player, ElytraFlight.Terrain terrain, double cruiseAt, boolean rockets) {
+            float yaw = ElytraFlight.bearing(player.getX(), player.getZ(), this.destX, this.destZ);
+            double speed = player.getVelocity().horizontalLength();
+            boolean rocket = false;
+            float pitch;
+            if (this.climbing) {
+                pitch = -47.0F;
+                rocket = rockets && !this.boosting() && player.getVelocity().y < 0.45;
+            } else {
+                pitch = (speed < 1.0 ? 14.0F : (speed < 1.4 ? 7.0F : 2.0F)) + this.glideJitter;
+            }
+
+            ElytraFlight.Goal goal = new ElytraFlight.Goal(this.destX, this.destZ, cruiseAt, 14.0, false, rockets, rocketCost(player), 9.0, floor(mc.world));
+            ElytraFlight.Glide now = ElytraFlight.Glide.of(player, this.boostLeft());
+            if (ElytraFlight.clear(now, goal, terrain, yaw, pitch, rocket, 22.0F)) {
+                this.plan = null;
+                Aim.turn(mc, yaw, pitch, 22.0F);
+                if (rocket && this.rocketReady(player) && aimedAt(player, yaw, pitch)) {
+                    this.fire(player);
+                }
+            } else {
+                this.steer(player, terrain, goal, false);
+            }
+        }
+
+        private void steer(ClientPlayerEntity player, ElytraFlight.Terrain terrain, ElytraFlight.Goal goal, boolean urgent) {
+            if (this.plan == null || this.tick - this.planTick >= 2) {
+                this.plan = ElytraFlight.search(ElytraFlight.Glide.of(player, this.boostLeft()), goal, terrain, this.boosting(), 22.0F);
+                this.planTick = this.tick;
+            }
+
+            float turn = !urgent && this.plan.safe() ? 22.0F : 27.0F;
+            Aim.turn(mc, this.plan.yaw(), this.plan.pitch(), turn);
+            if (this.plan.rocket() && !this.boosting() && this.rocketReady(player) && aimedAt(player, this.plan.yaw(), this.plan.pitch())) {
+                this.fire(player);
+            }
+        }
+
+        private static boolean aimedAt(ClientPlayerEntity player, float yaw, float pitch) {
+            return Math.abs(player.getPitch() - pitch) < 20.0F && Math.abs(MathHelper.wrapDegrees(player.getYaw() - yaw)) < 30.0F;
+        }
+
+        private void descend(ClientPlayerEntity player, ClientWorld level) {
+            if (this.flying(player)) {
+                double distance = this.distance(player);
+                if (this.job != ElytraAutopilot.Job.ARRIVE || !this.supplyCheck(player, distance)) {
+                    boolean urgent = this.job != ElytraAutopilot.Job.ARRIVE && (this.critical(player) || this.job == ElytraAutopilot.Job.STOP);
+                    ElytraFlight.Terrain terrain = this.terrain(level);
+                    if (this.spot == null && this.tick >= this.nextSpotSearch) {
+                        this.findSpot(player, terrain, urgent);
+                    }
+
+                    if (this.spot == null && this.job != ElytraAutopilot.Job.ARRIVE) {
+                        this.glideOn(
+                            player, terrain, this.cruiseAltitude(level, distance), this.rocketsAllowed(player, level, this.cruiseAltitude(level, distance))
+                        );
+                    } else {
+                        double tx = this.spot != null ? this.spot.getX() + 0.5 : this.destX;
+                        double tz = this.spot != null ? this.spot.getZ() + 0.5 : this.destZ;
+                        double ty = this.spot != null ? this.spot.getY() : surfaceAt(level, this.destX, this.destZ);
+                        double hd = Math.hypot(player.getX() - tx, player.getZ() - tz);
+                        double dh = player.getY() - ty;
+                        if (this.spot != null) {
+                            if (dh < this.bestDrop - 3.0) {
+                                this.bestDrop = dh;
+                                this.dropTick = this.tick;
+                            } else if (this.tick - this.dropTick > 700) {
+                                this.ban(this.spot);
+                                return;
+                            }
+
+                            if (hd <= 50.0 && dh >= -1.0 && dh <= 28.0) {
+                                this.go(ElytraAutopilot.State.LAND);
+                                return;
+                            }
+                        }
+
+                        double path = ty + 14.0 + Math.max(0.0, hd - 45.0) * 0.095;
+                        double above = player.getY() - path;
+                        if (!this.spiralling && hd < 170.0 && dh > 32.0 && (above > 22.0 || hd < 60.0)) {
+                            this.spiralling = true;
+                        }
+
+                        if (this.spiralling && (dh <= 26.0 || above < 8.0 && hd >= 60.0 || hd > 260.0)) {
+                            this.spiralling = false;
+                        }
+
+                        double clear = Math.max(3.0, Math.min(14.0, (hd - 45.0) * 0.25 + 4.0));
+                        if (this.spiralling) {
+                            float around = ElytraFlight.bearing(tx, tz, player.getX(), player.getZ()) + 90.0F + 55.0F;
+                            Vec3d ahead = Vec3d.fromPolar(0.0F, around).multiply(42.0);
+                            this.steer(
+                                player,
+                                terrain,
+                                new ElytraFlight.Goal(
+                                    tx + ahead.x,
+                                    tz + ahead.z,
+                                    ty + 14.0,
+                                    Math.max(10.0, clear),
+                                    true,
+                                    false,
+                                    rocketCost(player),
+                                    above > 40.0 ? 3.0 : 1.9,
+                                    floor(level)
+                                ),
+                                false
+                            );
+                        } else {
+                            boolean rockets = this.rocketsAllowed(player, level, path) && dh < 10.0;
+                            this.steer(player, terrain, new ElytraFlight.Goal(tx, tz, path, clear, true, rockets, rocketCost(player), 1.45, floor(level)), urgent);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void findSpot(ClientPlayerEntity player, ElytraFlight.Terrain terrain, boolean urgent) {
+            this.nextSpotSearch = this.tick + (urgent ? 10 : 20);
+            int cx;
+            int cz;
+            int radius;
+            if (this.job == ElytraAutopilot.Job.ARRIVE) {
+                if (!terrain.known(MathHelper.floor(this.destX), MathHelper.floor(this.destZ))) {
+                    return;
+                }
+
+                cx = MathHelper.floor(this.destX);
+                cz = MathHelper.floor(this.destZ);
+                this.spotSearches++;
+                radius = this.spotSearches > 12 ? 300 : (this.spotSearches > 4 ? 160 : 96);
+                if (this.spotSearches > 40) {
+                    this.finish(false, "no safe landing near the target");
+                    return;
+                }
+            } else {
+                Vec3d ahead = Vec3d.fromPolar(0.0F, player.getYaw()).multiply(urgent ? 30.0 : 110.0);
+                cx = MathHelper.floor(player.getX() + ahead.x);
+                cz = MathHelper.floor(player.getZ() + ahead.z);
+                radius = urgent ? 120 : 150;
+            }
+
+            Predicate<BlockPos> bad = pos -> {
+                for (BlockPos ban : this.banned) {
+                    if (ban.getManhattanDistance(pos) < 30 + Math.abs(ban.getY() - pos.getY())) {
+                        return true;
+                    }
+                }
+
+                return false;
+            };
+            BlockPos found = ElytraFlight.landingSpot(terrain, cx, cz, radius, true, bad);
+            if (found == null) {
+                found = ElytraFlight.landingSpot(terrain, cx, cz, radius, false, bad);
+            }
+
+            if (found != null) {
+                this.spot = found;
+                this.bestDrop = Double.MAX_VALUE;
+                this.dropTick = this.tick;
+                ShamaAddon.LOG.info("[Elytra Autopilot] landing spot {}", found.toShortString());
+            }
+        }
+
+        private void ban(BlockPos where) {
+            this.banned.add(where);
+            this.spot = null;
+            this.goArounds = 0;
+            this.nextSpotSearch = this.tick;
+        }
+
+        private void land(ClientPlayerEntity player, ClientWorld level) {
+            if (!player.isGliding()) {
+                if (player.isOnGround() || player.isTouchingWater()) {
+                    this.touchdown(player);
+                } else if (player.getVelocity().y < -0.3) {
+                    mc.options.jumpKey.setPressed(this.tick % 2 == 0);
+                }
+            } else if (this.spot == null) {
+                this.go(ElytraAutopilot.State.DESCEND);
+            } else {
+                double hd = Math.hypot(player.getX() - (this.spot.getX() + 0.5), player.getZ() - (this.spot.getZ() + 0.5));
+                double dh = player.getY() - this.spot.getY();
+                if (!(dh < -4.0) && this.stateTicks <= 700 && !(hd > 90.0)) {
+                    if (this.plan == null || this.tick - this.planTick >= 2) {
+                        this.plan = ElytraFlight.touchdown(ElytraFlight.Glide.of(player, this.boostLeft()), this.spot, this.terrain(level), 27.0F);
+                        this.planTick = this.tick;
+                    }
+
+                    Aim.turn(mc, this.plan.yaw(), this.plan.pitch(), 27.0F);
+                } else {
+                    if (++this.goArounds >= 4) {
+                        this.ban(this.spot);
+                    }
+
+                    ShamaAddon.LOG.info("[Elytra Autopilot] going round again ({})", this.goArounds);
+                    this.go(ElytraAutopilot.State.DESCEND);
+                }
+            }
+        }
+
+        private void touchdown(ClientPlayerEntity player) {
+            this.plan = null;
+            this.spiralling = false;
+            switch (this.job) {
+                case ARRIVE:
+                    if (this.distance(player) <= 72.0) {
+                        this.finish(true, null);
+                    } else {
+                        if (this.spot != null) {
+                            this.ban(this.spot);
+                        }
+
+                        this.go(ElytraAutopilot.State.PREPARE);
+                    }
+                    break;
+                case SERVICE:
+                    this.spot = null;
+                    this.pitStops++;
+                    this.doneTasks.clear();
+                    this.go(ElytraAutopilot.State.SERVICE);
+                    break;
+                case STOP:
+                    this.finish(false, this.stopReason != null ? this.stopReason : "had to stop");
+            }
+        }
+
+        private boolean supplyCheck(ClientPlayerEntity player, double distance) {
+            if (this.tick % 20 == 0 && this.job == ElytraAutopilot.Job.ARRIVE) {
+                ItemStack chest = chest(player);
+                int left = durability(chest);
+                int unbreaking = level(chest, Enchantments.UNBREAKING);
+                int rockets = count(player, ROCKET);
+                double seconds = distance / 27.0 + 50.0;
+                double durNeeded = seconds / (1 + unbreaking) * 1.35 + 25.0;
+                double rocketNeeded = distance / 1000.0 * 2.6 + 5.0;
+                boolean enough = (left < 0 || left > durNeeded) && rockets > rocketNeeded;
+                if (enough && !this.critical(player)) {
+                    return false;
+                } else {
+                    boolean canMend = this.canMend(player);
+                    boolean spare = spare(player) >= 0;
+                    boolean needMend = left >= 0 && left <= mendThreshold(chest);
+                    ElytraAutopilot.Job next = null;
+                    String why = null;
+                    if (!needMend || !canMend && !spare) {
+                        if (needMend && left <= 40) {
+                            next = ElytraAutopilot.Job.STOP;
+                            why = "the elytra is worn out";
+                        } else if (rockets <= 20 && this.canBuy(Items.FIREWORK_ROCKET)) {
+                            next = ElytraAutopilot.Job.SERVICE;
+                            why = "to buy rockets";
+                        } else if (rockets <= 6) {
+                            next = ElytraAutopilot.Job.STOP;
+                            why = "out of rockets";
+                        }
+                    } else {
+                        next = ElytraAutopilot.Job.SERVICE;
+                        why = canMend ? "to repair the elytra" : "to put on the spare elytra";
+                    }
+
+                    if (next == null) {
+                        return false;
+                    } else {
+                        this.job = next;
+                        this.stopReason = next == ElytraAutopilot.Job.STOP ? why : null;
+                        this.spot = null;
+                        this.goArounds = 0;
+                        this.say(
+                            ModuleChat.body()
+                                .warn(next == ElytraAutopilot.Job.SERVICE ? "Landing for a pit stop" : "Landing to stop")
+                                .text(" (" + why + ").")
+                        );
+                        this.go(ElytraAutopilot.State.DESCEND);
+                        return true;
+                    }
+                }
+            } else {
+                return false;
+            }
+        }
+
+        private boolean critical(ClientPlayerEntity player) {
+            ItemStack chest = chest(player);
+            int left = durability(chest);
+            int floor = level(chest, Enchantments.UNBREAKING) >= 1 ? 40 : 60;
+            return left >= 0 && left <= floor || count(player, ROCKET) <= 3;
+        }
+
+        private boolean progressStalled(double distance) {
+            if (distance < this.bestDistance - 60.0) {
+                this.bestDistance = distance;
+                this.progressTick = this.tick;
+                return false;
+            } else if (this.tick - this.progressTick < 900) {
+                return false;
+            } else {
+                this.progressTick = this.tick;
+                this.bestDistance = distance;
+                if (++this.stalls >= 6) {
+                    this.job = ElytraAutopilot.Job.STOP;
+                    this.stopReason = "no progress";
+                    this.go(ElytraAutopilot.State.DESCEND);
+                    return true;
+                } else {
+                    this.altitudeBump = Math.min(this.altitudeBump + 20.0, 316.0 - eaAltitude.get().floatValue());
+                    this.plan = null;
+                    this.say(ModuleChat.body().warn("Not getting closer").text(", flying higher."));
+                    return false;
+                }
+            }
+        }
+
+        private boolean eatInFlight(ClientPlayerEntity player) {
+            if (this.eatingInFlight || Eater.hungry(player) && !this.climbing && !this.boosting() && !(player.getY() < 70.0)) {
+                int food = hotbarSlot(player, Eater::edible);
+                if (food < 0) {
+                    this.eatingInFlight = false;
+                    return false;
+                } else {
+                    player.getInventory().setSelectedSlot(food);
+                    mc.options.useKey.setPressed(true);
+                    if (!this.eatingInFlight) {
+                        this.eatLockUntil = this.tick + 45;
+                    }
+
+                    this.eatingInFlight = true;
+                    return true;
+                }
+            } else {
+                return false;
+            }
+        }
+
+        private void service(ClientPlayerEntity player, ClientWorld level) {
+            if (player.isTouchingWater()) {
+                this.swim(player);
+            } else if (player.isGliding()) {
+                this.go(ElytraAutopilot.State.LAND);
+            } else if (player.isOnGround()) {
+                if (!this.danger(player, level)) {
+                    if (this.task == ElytraAutopilot.Task.NONE) {
+                        this.task = this.nextTask(player);
+                        this.taskTicks = 0;
+                        if (this.task == ElytraAutopilot.Task.NONE) {
+                            if (count(player, ROCKET) == 0) {
+                                this.finish(false, "out of rockets");
+                                return;
+                            }
+
+                            this.say(ModuleChat.body().text("Pit stop done: " + count(player, ROCKET) + " rockets, elytra " + durability(chest(player)) + "."));
+                            this.job = ElytraAutopilot.Job.ARRIVE;
+                            this.go(ElytraAutopilot.State.PREPARE);
+                            return;
+                        }
+
+                        this.doneTasks.add(this.task);
+                    }
+
+                    this.taskTicks++;
+                    switch (this.task) {
+                        case EAT:
+                            this.eat(player);
+                            break;
+                        case SWAP:
+                            this.swapElytra(player);
+                            break;
+                        case MEND:
+                            this.mendElytra(player);
+                            break;
+                        case BUY_ROCKETS:
+                        case BUY_XP:
+                            this.buy(player);
+                            break;
+                        default:
+                            this.task = ElytraAutopilot.Task.NONE;
+                    }
+                } else {
+                    this.stopTask();
+                    if (count(player, ROCKET) >= 2 && durability(chest(player)) >= 30) {
+                        this.banned.add(player.getBlockPos());
+                        this.say(ModuleChat.body().warn("Trouble at the pit stop").text(", taking off again."));
+                        this.job = ElytraAutopilot.Job.ARRIVE;
+                        this.go(ElytraAutopilot.State.TAKEOFF);
+                    } else {
+                        this.finish(false, "attacked at the pit stop");
+                    }
+                }
+            }
+        }
+
+        private ElytraAutopilot.Task nextTask(ClientPlayerEntity player) {
+            ItemStack chest = chest(player);
+            int left = durability(chest);
+            boolean worn = left >= 0 && left <= mendThreshold(chest);
+            boolean mendable = eaMend.get() && mends(chest) && this.mendFailures < 3 && left >= 0 && left < chest.getMaxDamage() * 0.97;
+            if (!this.doneTasks.contains(ElytraAutopilot.Task.EAT) && Eater.hungry(player) && Eater.hasFood(player)) {
+                return ElytraAutopilot.Task.EAT;
+            } else if (!this.doneTasks.contains(ElytraAutopilot.Task.SWAP) && worn && (!mendable || count(player, XP) == 0) && spare(player) >= 0) {
+                return ElytraAutopilot.Task.SWAP;
+            } else {
+                int rockets = count(player, ROCKET);
+                if (this.distance(player) < 1500.0 && rockets >= 4) {
+                    return !this.doneTasks.contains(ElytraAutopilot.Task.MEND) && worn && mendable && count(player, XP) > 0
+                        ? ElytraAutopilot.Task.MEND
+                        : ElytraAutopilot.Task.NONE;
+                } else if (!this.doneTasks.contains(ElytraAutopilot.Task.BUY_XP)
+                    && mendable
+                    && count(player, XP) == 0
+                    && this.canBuy(Items.EXPERIENCE_BOTTLE)) {
+                    return ElytraAutopilot.Task.BUY_XP;
+                } else if (!this.doneTasks.contains(ElytraAutopilot.Task.MEND) && mendable && count(player, XP) > 0) {
+                    return ElytraAutopilot.Task.MEND;
+                } else if (!this.doneTasks.contains(ElytraAutopilot.Task.BUY_ROCKETS)
+                    && rockets < eaRocketStacks.get().intValue() * 32
+                    && this.canBuy(Items.FIREWORK_ROCKET)) {
+                    return ElytraAutopilot.Task.BUY_ROCKETS;
+                } else {
+                    return !this.doneTasks.contains(ElytraAutopilot.Task.BUY_XP)
+                            && eaMend.get()
+                            && mends(chest)
+                            && count(player, XP) < eaXpStacks.get().intValue() * 32
+                            && this.canBuy(Items.EXPERIENCE_BOTTLE)
+                        ? ElytraAutopilot.Task.BUY_XP
+                        : ElytraAutopilot.Task.NONE;
+                }
+            }
+        }
+
+        private void stopTask() {
+            if (this.purchase != null) {
+                this.purchase.cancel();
+            }
+
+            this.purchase = null;
+            this.purchaseItem = null;
+            this.verifyUntil = 0;
+            if (this.eater != null) {
+                this.eater.release(mc);
+            }
+
+            this.eater = null;
+            this.task = ElytraAutopilot.Task.NONE;
+            if (mc.currentScreen instanceof HandledScreen && mc.player != null) {
+                mc.player.closeHandledScreen();
+            }
+        }
+
+        private void eat(ClientPlayerEntity player) {
+            if (this.eater == null) {
+                this.eater = new Eater();
+            }
+
+            Eater.Result result = this.eater.tick(mc);
+            if (result != Eater.Result.RUNNING || this.taskTicks > 200) {
+                this.eater.release(mc);
+                this.eater = null;
+                this.task = ElytraAutopilot.Task.NONE;
+            }
+        }
+
+        private void swapElytra(ClientPlayerEntity player) {
+            int before = durability(chest(player));
+            int spare = spare(player);
+            if (spare >= 0 && this.taskTicks <= 120) {
+                int want = durability(player.getInventory().getStack(spare));
+                Predicate<ItemStack> better = stack -> stack.isOf(Items.ELYTRA) && durability(stack) == want;
+                if (Hands.hold(mc, player, better) && this.taskTicks % 6 == 3) {
+                    mc.interactionManager.interactItem(player, Hand.MAIN_HAND);
+                }
+
+                if (durability(chest(player)) > before) {
+                    this.say(ModuleChat.body().good("Put on the spare elytra").text(" (" + durability(chest(player)) + " left)."));
+                    this.task = ElytraAutopilot.Task.NONE;
+                }
+            } else {
+                this.task = ElytraAutopilot.Task.NONE;
+            }
+        }
+
+        private void mendElytra(ClientPlayerEntity player) {
+            ItemStack chest = chest(player);
+            int left = durability(chest);
+            if (this.taskTicks == 1) {
+                this.mendBest = left;
+                this.mendGainTick = this.tick;
+            }
+
+            if (left < chest.getMaxDamage() && left >= 0) {
+                if (left > this.mendBest) {
+                    this.mendBest = left;
+                    this.mendGainTick = this.tick;
+                }
+
+                if (this.tick - this.mendGainTick > 200) {
+                    this.mendFailures++;
+                    this.say(ModuleChat.body().warn("The XP is not reaching the elytra").text(" (other Mending gear may be taking it)."));
+                    this.task = ElytraAutopilot.Task.NONE;
+                } else if (count(player, XP) == 0) {
+                    this.task = this.canBuy(Items.EXPERIENCE_BOTTLE) && !this.doneTasks.contains(ElytraAutopilot.Task.BUY_XP)
+                        ? ElytraAutopilot.Task.BUY_XP
+                        : ElytraAutopilot.Task.NONE;
+                    if (this.task == ElytraAutopilot.Task.BUY_XP) {
+                        this.doneTasks.add(ElytraAutopilot.Task.BUY_XP);
+                        this.taskTicks = 0;
+                    }
+                } else if (Hands.hold(mc, player, XP)) {
+                    Aim.turn(mc, player.getYaw(), 86.0F, 22.0F);
+                    mc.options.useKey.setPressed(player.getPitch() > 70.0F);
+                }
+            } else {
+                if (left >= 0) {
+                    this.say(ModuleChat.body().good("Elytra repaired").text("."));
+                }
+
+                this.mendFailures = 0;
+                this.task = ElytraAutopilot.Task.NONE;
+            }
+        }
+
+        private void buy(ClientPlayerEntity player) {
+            if (this.verifyUntil > 0) {
+                this.verifyPurchase(player);
+            } else if (this.purchase != null) {
+                Aim.turn(mc, player.getYaw(), 40.0F, 22.0F);
+                this.followPurchase();
+            } else {
+                boolean rockets = this.task == ElytraAutopilot.Task.BUY_ROCKETS;
+                Item item = rockets ? Items.FIREWORK_ROCKET : Items.EXPERIENCE_BOTTLE;
+                Predicate<ItemStack> kind = rockets ? ElytraAutopilot::buyableRocket : XP;
+                int want = (rockets ? eaRocketStacks.get().intValue() : eaXpStacks.get().intValue()) * 64 - count(player, kind);
+                long stackCap = AhPurchase.parseMoney(rockets ? eaRocketPrice.get() : eaXpPrice.get());
+                if (want > 0 && stackCap > 0L && this.canBuy(item) && freeSlots(player) != 0) {
+                    double unitCap = stackCap / 64.0;
+                    Predicate<ItemStack> listing = stack -> kind.test(stack) && AhPurchase.unitPrice(stack) <= unitCap;
+                    this.purchaseItem = item;
+                    this.purchaseBefore = count(player, kind);
+                    long limit = AhPurchase.parseMoney(eaTripLimit.get());
+                    long left = limit <= 0L ? 0L : Math.max(1L, limit - this.spent);
+                    this.say(ModuleChat.body().text("Buying " + want + (rockets ? " rockets" : " XP bottles") + " on the AH."));
+                    this.purchase = AhPurchase.startAny(
+                        Travel.this, item, rockets ? "Rockets" : "XP Bottles", rockets ? "firework rocket" : "xp bottle stack", listing, want, stackCap, 1000L, left
+                    );
+                } else {
+                    this.task = ElytraAutopilot.Task.NONE;
+                }
+            }
+        }
+
+        private void followPurchase() {
+            AhPurchase.Status now = this.purchase.status();
+            if (now != AhPurchase.Status.RUNNING || this.taskTicks >= 4800) {
+                this.spent = this.spent + this.purchase.spent();
+                if (now == AhPurchase.Status.RUNNING) {
+                    this.purchase.cancel();
+                }
+
+                this.purchase = null;
+                if (now != AhPurchase.Status.DONE) {
+                    this.buyFails.merge(this.purchaseItem, 1, Integer::sum);
+                    this.nextBuy.put(this.purchaseItem, this.tick + 6000);
+                    this.say(
+                        ModuleChat.body().warn("Could not buy " + (this.purchaseItem == Items.FIREWORK_ROCKET ? "rockets" : "XP bottles")).text(", flying on.")
+                    );
+                    this.purchaseItem = null;
+                    this.task = ElytraAutopilot.Task.NONE;
+                } else {
+                    this.verifyUntil = this.tick + 60;
+                }
+            }
+        }
+
+        private void verifyPurchase(ClientPlayerEntity player) {
+            Predicate<ItemStack> kind = this.purchaseItem == Items.FIREWORK_ROCKET ? ElytraAutopilot::buyableRocket : XP;
+            int got = count(player, kind) - this.purchaseBefore;
+            if (got > 0 || this.tick >= this.verifyUntil) {
+                if (got > 0) {
+                    this.say(ModuleChat.body().good("Bought " + got + (this.purchaseItem == Items.FIREWORK_ROCKET ? " rockets" : " XP bottles")).text("."));
+                    ShamaAddon.LOG.info("[Elytra Autopilot] bought {} {} (verified), {} spent this trip", new Object[]{got, this.purchaseItem, this.spent});
+                } else {
+                    this.say(ModuleChat.body().warn("The AH sold it but nothing showed up").text(", trying again later."));
+                    this.nextBuy.put(this.purchaseItem, this.tick + 6000);
+                }
+
+                this.verifyUntil = 0;
+                this.purchaseItem = null;
+                this.task = ElytraAutopilot.Task.NONE;
+            }
+        }
+
+        private boolean canBuy(Item item) {
+            boolean on = item == Items.FIREWORK_ROCKET ? eaBuyRockets.get() : eaBuyXp.get();
+            if (on && this.tick >= this.nextBuy.getOrDefault(item, 0) && this.buyFails.getOrDefault(item, 0) < 6) {
+                long limit = AhPurchase.parseMoney(eaTripLimit.get());
+                return limit <= 0L || this.spent < limit;
+            } else {
+                return false;
+            }
+        }
+
+        private boolean danger(ClientPlayerEntity player, ClientWorld level) {
+            if (player.hurtTime > 0 && player.getHealth() < 14.0F) {
+                return true;
+            } else {
+                Box around = player.getBoundingBox().expand(4.5, 2.0, 4.5);
+
+                for (LivingEntity entity : level.getNonSpectatingEntities(LivingEntity.class, around)) {
+                    if (entity instanceof Monster && entity.isAlive() && player.canSee(entity)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        private boolean rocketReady(ClientPlayerEntity player) {
+            if (this.tick - this.lastRocket < 10 || this.tick < this.eatLockUntil || this.tick < this.rocketHoldUntil || player.isUsingItem()) {
+                return false;
+            } else {
+                return mc.currentScreen != null ? false : hotbarSlot(player, ROCKET) >= 0 || ROCKET.test(player.getOffHandStack());
+            }
+        }
+
+        private void fire(ClientPlayerEntity player) {
+            if (player.isGliding()) {
+                Vec3d eye = player.getEyePos();
+                BlockHitResult ahead = mc
+                    .world
+                    .raycast(new RaycastContext(eye, eye.add(player.getRotationVector().multiply(10.0)), ShapeType.COLLIDER, FluidHandling.ANY, player));
+                if (ahead.getType() == Type.MISS) {
+                    Hand hand;
+                    if (ROCKET.test(player.getMainHandStack())) {
+                        hand = Hand.MAIN_HAND;
+                    } else {
+                        if (!ROCKET.test(player.getOffHandStack())) {
+                            int slot = hotbarSlot(player, ROCKET);
+                            if (slot >= 0) {
+                                player.getInventory().setSelectedSlot(slot);
+                            }
+
+                            return;
+                        }
+
+                        hand = Hand.OFF_HAND;
+                    }
+
+                    if (mc.interactionManager.interactItem(player, hand).isAccepted()) {
+                        player.swingHand(hand);
+                        this.lastRocket = this.tick;
+                        this.boostUntil = this.tick + 45;
+                        this.rocketsUsed++;
+                    }
+                }
+            }
+        }
+
+        private boolean boosting() {
+            return this.tick < this.boostUntil;
+        }
+
+        private int boostLeft() {
+            return Math.max(0, this.boostUntil - this.tick);
+        }
+
+        private boolean rocketsAllowed(ClientPlayerEntity player, ClientWorld level, double cruiseAt) {
+            if (this.tick >= this.rocketHoldUntil && this.tick >= this.eatLockUntil && count(player, ROCKET) != 0) {
+                Vec3d motion = player.getVelocity();
+                Vec3d way = motion.horizontalLength() > 0.2 ? new Vec3d(motion.x, 0.0, motion.z).normalize() : Vec3d.fromPolar(0.0F, player.getYaw());
+                Vec3d ahead = player.getEntityPos().add(way.multiply(110.0));
+                return level.getChunkManager().isChunkLoaded(MathHelper.floor(ahead.x) >> 4, MathHelper.floor(ahead.z) >> 4) || player.getY() < cruiseAt - 50.0;
+            } else {
+                return false;
+            }
+        }
+
+        private static double rocketCost(ClientPlayerEntity player) {
+            int left = count(player, ROCKET);
+            return left < 12 ? 140.0 : (left < 32 ? 95.0 : 70.0);
+        }
+
+        private ElytraFlight.Terrain terrain(ClientWorld level) {
+            return new ElytraFlight.Terrain(level, (level.getRegistryKey() == World.END ? 185.0 : 262.0) - 14.0);
+        }
+
+        private static double floor(ClientWorld level) {
+            return level.getRegistryKey() == World.END ? 35.0 : level.getBottomY();
+        }
+
+        private static double surfaceAt(ClientWorld level, double x, double z) {
+            int bx = MathHelper.floor(x);
+            int bz = MathHelper.floor(z);
+            if (!level.getChunkManager().isChunkLoaded(bx >> 4, bz >> 4)) {
+                return level.getRegistryKey() == World.END ? 60.0 : 68.0;
+            } else {
+                return level.getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING, bx, bz);
+            }
+        }
+
+        private double cruiseAltitude(ClientWorld level, double distance) {
+            double surface = surfaceAt(level, this.destX, this.destZ);
+            double lowest = level.getRegistryKey() == World.END ? 150.0 : 140.0;
+            double wanted = surface + 14.0 + Math.max(0.0, distance - 45.0) * 0.095 + 30.0;
+            return Math.max(lowest, Math.min(eaAltitude.get().floatValue() + this.altitudeBump, wanted));
+        }
+
+        private double descentStart(ClientWorld level, ClientPlayerEntity player) {
+            double surface = surfaceAt(level, this.destX, this.destZ);
+            return 45.0 + Math.max(0.0, player.getY() - surface - 14.0) / 0.095 + 60.0;
+        }
+
+        private double terrainAhead(ClientPlayerEntity player, ElytraFlight.Terrain terrain, double distance) {
+            float yaw = ElytraFlight.bearing(player.getX(), player.getZ(), this.destX, this.destZ);
+            Vec3d way = Vec3d.fromPolar(0.0F, yaw);
+            Vec3d side = Vec3d.fromPolar(0.0F, yaw + 90.0F);
+            double length = Math.min(320.0, distance + 24.0);
+            double top = 0.0;
+
+            for (double along = 0.0; along <= length; along += 4.0) {
+                for (int offset = -8; offset <= 8; offset += 8) {
+                    double x = player.getX() + way.x * along + side.x * offset;
+                    double z = player.getZ() + way.z * along + side.z * offset;
+                    if (terrain.known(MathHelper.floor(x), MathHelper.floor(z)) || !(along > 200.0)) {
+                        top = Math.max(top, terrain.surface(x, z));
+                    }
+                }
+            }
+
+            return top;
+        }
+
+        private static boolean clearAround(ClientPlayerEntity player, ElytraFlight.Terrain terrain) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (terrain.surface(player.getX() + dx, player.getZ() + dz) > player.getY()) {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private void newJitter() {
+            ThreadLocalRandom random = ThreadLocalRandom.current();
+            this.bandJitter = (float)random.nextDouble(-8.0, 8.0);
+            this.glideJitter = (float)random.nextDouble(-1.0, 1.0);
+        }
+
+        private static boolean plainRocket(ItemStack stack) {
+            if (!stack.isOf(Items.FIREWORK_ROCKET)) {
+                return false;
+            } else {
+                FireworksComponent fireworks = stack.get(DataComponentTypes.FIREWORKS);
+                return fireworks == null || fireworks.comp_2392().isEmpty();
+            }
+        }
+
+        private static boolean buyableRocket(ItemStack stack) {
+            FireworksComponent fireworks = stack.get(DataComponentTypes.FIREWORKS);
+            return plainRocket(stack) && fireworks != null && fireworks.comp_2391() == 3;
+        }
+
+        private static ItemStack chest(ClientPlayerEntity player) {
+            return player.getEquippedStack(EquipmentSlot.CHEST);
+        }
+
+        private static int durability(ItemStack stack) {
+            return stack.isOf(Items.ELYTRA) ? stack.getMaxDamage() - stack.getDamage() : -1;
+        }
+
+        private static boolean usable(ItemStack stack) {
+            return durability(stack) > 1;
+        }
+
+        private static boolean mends(ItemStack stack) {
+            return level(stack, Enchantments.MENDING) > 0;
+        }
+
+        private static int level(ItemStack stack, RegistryKey<Enchantment> enchantment) {
+            for (Entry<RegistryEntry<Enchantment>> entry : stack.getEnchantments().getEnchantmentEntries()) {
+                if (((RegistryEntry)entry.getKey()).matchesKey(enchantment)) {
+                    return entry.getIntValue();
+                }
+            }
+
+            return 0;
+        }
+
+        private static int mendThreshold(ItemStack chest) {
+            int unbreaking = level(chest, Enchantments.UNBREAKING);
+            int max = chest.getMaxDamage();
+            if (unbreaking >= 3) {
+                return Math.max(50, (int)(max * 0.15));
+            } else {
+                return unbreaking >= 1 ? Math.max(80, (int)(max * 0.2)) : Math.max(110, (int)(max * 0.27));
+            }
+        }
+
+        private boolean canMend(ClientPlayerEntity player) {
+            ItemStack chest = chest(player);
+            return eaMend.get() && mends(chest) && this.mendFailures < 3 && (count(player, XP) > 0 || this.canBuy(Items.EXPERIENCE_BOTTLE));
+        }
+
+        private static int spare(ClientPlayerEntity player) {
+            int worn = Math.max(0, durability(chest(player)));
+            PlayerInventory inventory = player.getInventory();
+            int best = -1;
+            int bestLeft = worn + 40;
+
+            for (int i = 0; i < 36; i++) {
+                int left = durability(inventory.getStack(i));
+                if (left > bestLeft) {
+                    best = i;
+                    bestLeft = left;
+                }
+            }
+
+            return best;
+        }
+
+        private static int count(ClientPlayerEntity player, Predicate<ItemStack> want) {
+            int total = want.test(player.getOffHandStack()) ? player.getOffHandStack().getCount() : 0;
+            PlayerInventory inventory = player.getInventory();
+
+            for (int i = 0; i < 36; i++) {
+                ItemStack stack = inventory.getStack(i);
+                if (want.test(stack)) {
+                    total += stack.getCount();
+                }
+            }
+
+            return total;
+        }
+
+        private static int hotbarSlot(ClientPlayerEntity player, Predicate<ItemStack> want) {
+            PlayerInventory inventory = player.getInventory();
+            if (want.test(inventory.getStack(inventory.getSelectedSlot()))) {
+                return inventory.getSelectedSlot();
+            } else {
+                for (int i = 0; i < 9; i++) {
+                    if (want.test(inventory.getStack(i))) {
+                        return i;
+                    }
+                }
+
+                return -1;
+            }
+        }
+
+        private static boolean inHotbar(ClientPlayerEntity player, Predicate<ItemStack> want) {
+            return hotbarSlot(player, want) >= 0 || want.test(player.getOffHandStack());
+        }
+
+        private static int freeSlots(ClientPlayerEntity player) {
+            int free = 0;
+            PlayerInventory inventory = player.getInventory();
+
+            for (int i = 0; i < 36; i++) {
+                if (inventory.getStack(i).isEmpty()) {
+                    free++;
+                }
+            }
+
+            return free;
+        }
+
+        private void finish(boolean arrived, String reason) {
+            ClientPlayerEntity player = mc.player;
+            if (!arrived && player != null && player.isGliding() && this.job != ElytraAutopilot.Job.STOP) {
+                this.job = ElytraAutopilot.Job.STOP;
+                this.stopReason = reason;
+                this.spot = null;
+                this.spotSearches = 0;
+                this.say(ModuleChat.body().warn("Landing to stop").text(" (" + reason + ")."));
+                this.go(ElytraAutopilot.State.DESCEND);
+            } else {
+                long minutes = (System.currentTimeMillis() - this.startedAt) / 60000L;
+                String summary = (arrived ? "Arrived" : "Stopped: " + reason)
+                    + " after "
+                    + Math.round(this.flown)
+                    + " blocks in "
+                    + minutes
+                    + " min, "
+                    + this.rocketsUsed
+                    + " rockets"
+                    + (this.pitStops > 0 ? ", " + this.pitStops + " pit stops" : "")
+                    + (this.spent > 0L ? ", $" + AhPurchase.money(this.spent) + " spent" : "")
+                    + ".";
+                if (arrived) {
+                    this.say(ModuleChat.body().good(summary));
+                } else {
+                    this.say(ModuleChat.body().warn(summary));
+                }
+
+                ShamaAddon.LOG.info("[Elytra Autopilot] {}", summary);
+                Travel.this.toggle();
+                if (eaDisconnect.get() && mc.getNetworkHandler() != null && !mc.isConnectedToLocalServer()) {
+                    AutoReconnect reconnect = Modules.get().get(AutoReconnect.class);
+                    if (reconnect != null && reconnect.isActive()) {
+                        reconnect.toggle();
+                    }
+
+                    mc.getNetworkHandler().getConnection().disconnect(Text.literal("[Elytra Autopilot] " + summary));
+                }
+            }
+        }
+
+        private void showStatus(ClientPlayerEntity player) {
+            double distance = this.distance(player);
+            long eta = Math.round(distance / 27.0);
+
+            String what = switch (this.state) {
+                case PREPARE -> "getting ready";
+                case TAKEOFF -> "taking off";
+                case CLIMB -> "climbing";
+                case CRUISE -> this.climbing ? "climbing" : "gliding";
+                case DESCEND -> this.spiralling ? "circling down" : "gliding down";
+                case LAND -> "landing";
+                case SERVICE -> "pit stop";
+            };
+            ModuleChat.actionBar(Travel.this,
+                ModuleChat.body()
+                    .text(
+                        String.format(
+                            Locale.ROOT,
+                            "%,d blocks, ~%d:%02d, %d rockets, elytra %d, %s",
+                            Math.round(distance),
+                            eta / 60L,
+                            eta % 60L,
+                            count(player, ROCKET),
+                            Math.max(0, durability(chest(player))),
+                            what
+                        )
+                    )
+            );
+        }
+
+        private double distance(ClientPlayerEntity player) {
+            return Math.hypot(player.getX() - this.destX, player.getZ() - this.destZ);
+        }
+
+        private void say(ModuleChat.Body body) {
+            ModuleChat.send(Travel.this, body);
+        }
+
+        static double[] parseTarget(String raw) {
+            if (raw == null) {
+                return null;
+            } else {
+                String text = raw.toLowerCase(Locale.ROOT).replaceAll("[xyz]\\s*[:=]", " ").replaceAll("[,;/|()\\[\\]]", " ").trim();
+                if (text.isEmpty()) {
+                    return null;
+                } else {
+                    String[] parts = text.split("\\s+");
+                    if (parts.length >= 2 && parts.length <= 3) {
+                        double[] values = new double[parts.length];
+
+                        for (int i = 0; i < parts.length; i++) {
+                            String part = parts[i];
+                            double scale = 1.0;
+                            if (part.endsWith("k")) {
+                                scale = 1000.0;
+                                part = part.substring(0, part.length() - 1);
+                            }
+
+                            try {
+                                values[i] = Double.parseDouble(part) * scale;
+                            } catch (NumberFormatException var9) {
+                                return null;
+                            }
+
+                            if (!Double.isFinite(values[i]) || Math.abs(values[i]) > 3.0E7) {
+                                return null;
+                            }
+                        }
+
+                        return parts.length == 2 ? new double[]{values[0], values[1]} : new double[]{values[0], values[2]};
+                    } else {
+                        return null;
+                    }
+                }
+            }
+        }
+        private static enum Job {
+            ARRIVE,
+            SERVICE,
+            STOP;
+        }
+        private static enum State {
+            PREPARE,
+            TAKEOFF,
+            CLIMB,
+            CRUISE,
+            DESCEND,
+            LAND,
+            SERVICE;
+        }
+        private static enum Task {
+            NONE,
+            EAT,
+            SWAP,
+            MEND,
+            BUY_ROCKETS,
+            BUY_XP;
+        }
     }
 }
