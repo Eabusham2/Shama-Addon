@@ -17,4 +17,16 @@ public abstract class PvpClientMixin {
     private void shama$onTickStart(CallbackInfo ci) {
         ServerRotation.startTick();
     }
+
+    /** While auto-city++ or the crystal bot is digging, a held attack key must not start breaking something else. */
+    @Inject(
+        method = {"handleBlockBreaking"},
+        at = {@At("HEAD")},
+        cancellable = true
+    )
+    private void shama$autoCityContinueAttack(boolean down, CallbackInfo ci) {
+        if (shama.addon.modules.AutoCity.mining() || shama.addon.modules.PvpBot.digging()) {
+            ci.cancel();
+        }
+    }
 }

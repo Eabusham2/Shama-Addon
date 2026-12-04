@@ -7,7 +7,9 @@
   "client": [
     "AccessorCombatMinecraft",
     "AccessorLocalPlayer",
+    "AccessorMouseHandler",
     "AccessorMovementClientInput",
+    "AccessorOrderDialogScreen",
     "AccessorTriggerbotKeyMapping",
     "AttackCooldownMixin",
     "BangAnimCollisionMixin",
