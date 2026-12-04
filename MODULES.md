@@ -1,6 +1,6 @@
 # Module reference
 
-Every one of the **100 modules**, what it is for, and what each of its settings does.
+Every one of the **103 modules**, what it is for, and what each of its settings does.
 
 Settings marked *(hidden until enabled)* only appear once the option above them is switched on, so the menu stays short until you need the detail. Anything named **(risky)** fabricates movement, rotation or timing you did not actually perform — those are off by default and can get you rubber-banded or kicked.
 
@@ -103,6 +103,8 @@ Learns what ordinary ground looks like on this server, then flags the chunks tha
 
 Recovers blocks the server left out of your chunk data. It listens to the messages that carry a real position — block entities, particles, sounds, live block changes — and keeps only the ones landing where your client shows plain stone, which is the server contradicting itself.
 
+**Modes** — All, Below_Zero, Below_20, Below_30
+
 **General**
 
 - `range` — *default `160`*  
@@ -165,6 +167,39 @@ Recovers blocks the server left out of your chunk data. It listens to the messag
   Outline only, filled sides only, or both.
 - `tracers` — *default `false`*  
   Draw a line from you to each recovery.
+
+**Leak ESP**
+
+- `leak-esp` — *default `false`*  
+  The old client's block entity debug: box every block entity the server lets slip, in chunk data and updates, and blocks it hides but still gives away through chest and crafter events, sounds and light. Captured all the time, shown while this is on.
+- `leak-detection` — *default `LeakDetection.All`, hidden until enabled*  
+  Which heights to show: everywhere, or only below 0, -20 or -30.
+- `leak-block-filter` — *default `false`, hidden until enabled*  
+  Only show the blocks in the list below.
+- `leak-blocks` — *default `Blocks.CHEST, Blocks.TRAPPED_CHEST, Blocks.BARREL, Blocks.SHULKER_BOX, Blocks.ENDER_CHEST, Blocks.HOPPER, Blocks.SPAWNER, Blocks.CRAFTER`, hidden until enabled*  
+  Blocks to show when the block filter is on.
+- `leak-chat` — *default `false`, hidden until enabled*  
+  Say in chat when a new leak shows up.
+- `leak-show-nbt` — *default `true`, hidden until enabled*  
+  Add the block entity's data to the chat line, with the full data on hover.
+- `leak-hidden-hints` — *default `true`, hidden until enabled*  
+  Also show blocks the server hides but gives away through events, sounds and light, not only real block entities.
+- `leak-light` — *default `true`, hidden until enabled*  
+  Find hidden lit blocks from the light the server still sends around them.
+- `leak-range` — *default `256`, hidden until enabled*  
+  Furthest leak to draw, in blocks.
+- `leak-shape-mode` — *default `ShapeMode.Both`, hidden until enabled*  
+  Draw the leak boxes as lines, sides or both.
+- `leak-color` — *default `rgba(255, 170, 0, 80)`, hidden until enabled*  
+  Colour of real block entities that leaked.
+- `leak-hint-color` — *default `rgba(255, 60, 200, 80)`, hidden until enabled*  
+  Colour of hidden blocks given away by events, sounds or light.
+- `leak-tracers` — *default `true`, hidden until enabled*  
+  Draw a tracer to each leak.
+- `leak-custom-tracer-color` — *default `false`, hidden until enabled*  
+  Use one tracer colour instead of each box's colour.
+- `leak-tracer-color` — *default `rgba(255, 255, 255, 255)`, hidden until enabled*  
+  Tracer colour when the custom tracer colour is on.
 
 
 ### base-detector++
@@ -639,6 +674,8 @@ Marks amethyst so you can tell a farmed geode from an untouched one — colour e
 
 **Modes** — Crystals, Geode, Both
 
+**Modes** — Bypass, Light, ANBS_Scan
+
 **General**
 
 - `chunk-delay` — *default `0.0`*  
@@ -729,10 +766,21 @@ Marks amethyst so you can tell a farmed geode from an untouched one — colour e
 - `geode-color` — *default `rgba(255, 60, 255, 90)`*  
   Colour of the box drawn around a whole geode.
 
+**Amethyst bypass**
+
+- `amethyst-bypass` — *default `false`*  
+  The old client's amethyst bypass: box amethyst geodes that anti-xray hides. Bypass reads the blocks the server still sends, Light reads the light amethyst gives off, and ANBS+ Scan clusters glowing cells.
+- `bypass-method` — *default `AbMethod.Bypass`, hidden until enabled*  
+  Bypass reads the blocks the server still sends; Light reads the light amethyst gives off; ANBS+ Scan clusters glowing cells.
+- `bypass-min-cells` — *default `12`, hidden until enabled*  
+  Fewest glowing cells for the ANBS+ scan to call it a geode.
+- `bypass-tracer` — *default `false`, hidden until enabled*  
+  Draw a tracer to each geode found.
+
 
 ### hidden-player-detect++
 
-Spots players moving around underground where you can't see them, by picking up the traces their movement leaves behind.
+Spots players moving around underground where you can't see them, by picking up the traces their movement leaves behind. Also finds hidden players from light data and chunks that keep ticking (player bypass), and works out who is vanished (anti vanish).
 
 **Inventory**
 
@@ -745,6 +793,44 @@ Spots players moving around underground where you can't see them, by picking up 
   Print a message in chat.
 - `color` — *default `rgba(255, 40, 40, 120)`*  
   Highlight colour.
+
+**Player bypass**
+
+- `player-bypass` — *default `false`*  
+  Find hidden players from chunk light data and from chunks that keep ticking outside your simulation distance; flagged chunks are highlighted as columns. Can disconnect or RTP around on its own.
+- `opacity` — *default `140`, hidden until enabled*  
+  How strong the chunk highlights are (10-255).
+- `tracers` — *default `false`, hidden until enabled*  
+  Draw a line from your crosshair to each flagged area.
+- `sens` — *default `5`, hidden until enabled*  
+  How readily a chunk counts as a hidden player's (higher flags more).
+- `sound` — *default `true`, hidden until enabled*  
+  Play a sound when a hidden player is spotted.
+- `show-coordinates` — *default `true`, hidden until enabled*  
+  Include the coordinates in alerts.
+- `disconnect-on-spotted` — *default `false`, hidden until enabled*  
+  Leave the server as soon as a hidden player is spotted.
+- `auto-rtp` — *default `false`, hidden until enabled*  
+  Keep using /rtp, scanning each spot for a few seconds, until a hidden player turns up.
+- `rtp-command` — *default `"rtp"`, hidden until enabled*  
+  RTP command to send, without the slash.
+- `rtp-scan-time` — *default `5`, hidden until enabled*  
+  Seconds to scan each spot before the next RTP.
+- `rtp-delay` — *default `6`, hidden until enabled*  
+  Least seconds between RTPs.
+- `rtp-max-timeout` — *default `10`, hidden until enabled*  
+  Seconds to wait for an RTP to land before trying again.
+- `rtp-max` — *default `100`, hidden until enabled*  
+  Stop after this many RTPs (0 = never).
+- `rtp-stop-on-suspect` — *default `false`, hidden until enabled*  
+  Stop auto RTP on a weaker suspect hit as well, not only a clear one.
+- `rtp-menu-item` — *default `""`, hidden until enabled*  
+  If the RTP command opens a menu, the item to click in it, e.g. overworld.
+
+**Anti vanish**
+
+- `anti-vanish` — *default `false`*  
+  Work out which players are vanished on DonutSMP from tab-list changes, chat, sounds, block changes, particles and entity traces, and tell you who and why. Uses the DonutSMP staff list in staff-detector++ when it is on.
 
 **Vanished Staff**
 
@@ -767,6 +853,8 @@ Spots players moving around underground where you can't see them, by picking up 
 ### hole-finder++
 
 Finds shafts someone dug and then plugged behind them, and marks the exact block that caps each one.
+
+**Modes** — Holes, All, Holes_Tunnels, Holes_Stairs, Tunnels_Stairs, Tunnels, Stairs
 
 **General**
 
@@ -810,6 +898,61 @@ Finds shafts someone dug and then plugged behind them, and marks the exact block
   Outline only, filled sides only, or both.
 - `tracers` — *default `false`*  
   Draw a line from you to each hole.
+
+**Hole ESP**
+
+- `hole-esp` — *default `false`*  
+  The old client's hole ESP: box player-dug vertical holes (1x1 and 3x1 shafts), tunnels and staircases in the chunks around you, scanned a few at a time and further ahead while you fly.
+- `detection` — *default `HeSMode.Holes`, hidden until enabled*  
+  What to look for: holes, tunnels, staircases, or a mix.
+- `scan-radius` — *default `8`, hidden until enabled*  
+  Chunks around you to scan.
+- `chunks-tick` — *default `64`, hidden until enabled*  
+  Most chunks to start scanning each tick.
+- `scan-budget-ms` — *default `3`, hidden until enabled*  
+  Milliseconds a tick the scan may use.
+- `only-air-blocks` — *default `true`, hidden until enabled*  
+  Only count air as open space in tunnels and stairs, not grass, water and the like.
+- `min-y-offset` — *default `0`, hidden until enabled*  
+  Skip this many blocks up from the bottom of the world.
+- `max-y-offset` — *default `0`, hidden until enabled*  
+  Skip this many blocks down from the top of the world.
+- `min-hole-depth` — *default `4`, hidden until enabled*  
+  Shortest vertical hole to box.
+- `min-tunnel-length` — *default `3`, hidden until enabled*  
+  Shortest tunnel to box.
+- `min-tunnel-height` — *default `2`, hidden until enabled*  
+  Lowest tunnel to box.
+- `max-tunnel-height` — *default `3`, hidden until enabled*  
+  Tallest tunnel to box.
+- `min-stair-length` — *default `3`, hidden until enabled*  
+  Fewest steps for a staircase.
+- `min-stair-height` — *default `3`, hidden until enabled*  
+  Lowest headroom over a staircase.
+- `max-stair-height` — *default `5`, hidden until enabled*  
+  Most headroom over a staircase.
+- `fill` — *default `true`, hidden until enabled*  
+  Fill the boxes.
+- `outline` — *default `true`, hidden until enabled*  
+  Outline the boxes.
+- `line-width` — *default `1.5`, hidden until enabled*  
+  Outline thickness (kept for the old client's settings; Meteor draws thin lines).
+- `1x1-line` — *default `rgba(255, 255, 255, 76)`, hidden until enabled*  
+  Outline colour of 1x1 holes.
+- `1x1-fill` — *default `rgba(255, 255, 255, 79)`, hidden until enabled*  
+  Fill colour of 1x1 holes.
+- `3x1-line` — *default `rgba(102, 102, 102, 38)`, hidden until enabled*  
+  Outline colour of 3x1 holes.
+- `3x1-fill` — *default `rgba(102, 102, 102, 38)`, hidden until enabled*  
+  Fill colour of 3x1 holes.
+- `tunnel-line` — *default `rgba(0, 0, 255, 95)`, hidden until enabled*  
+  Outline colour of tunnels.
+- `tunnel-fill` — *default `rgba(0, 0, 255, 30)`, hidden until enabled*  
+  Fill colour of tunnels.
+- `stair-line` — *default `rgba(255, 0, 255, 95)`, hidden until enabled*  
+  Outline colour of staircases.
+- `stair-fill` — *default `rgba(255, 0, 255, 30)`, hidden until enabled*  
+  Fill colour of staircases.
 
 
 ### hopper-debug++
@@ -898,6 +1041,19 @@ Everything to do with light in one place: lit blocks and light sources, where mo
   How faint a light counts. 1 = catch everything, higher = only brighter sources.
 - `dark-color` — *default `rgba(255, 160, 0, 200)`, hidden until enabled*  
   Colour used for flagged dark chunks.
+
+**Underground light**
+
+- `underground-light` — *default `false`*  
+  The old client's light debug: box every block lit by artificial light underground around you, brighter for stronger light, skipping the faint glow around natural light sources.
+- `underground-radius` — *default `8`, hidden until enabled*  
+  Chunks around you to scan.
+- `underground-min-light` — *default `5`, hidden until enabled*  
+  Weakest light level to box.
+- `underground-denoise` — *default `true`, hidden until enabled*  
+  Skip the faint edges of each light pool so only real sources stand out.
+- `underground-color` — *default `rgba(255, 204, 0, 128)`, hidden until enabled*  
+  Colour of the dimmest boxes; stronger light fades toward white.
 
 
 ### loaded-region-finder++
@@ -1091,7 +1247,9 @@ Highlights particles spawning underground while you're above ground (someone is 
 
 ### player-detector++
 
-Popup / sound / chat when another player renders near you.
+Popup / sound / chat when another player renders near you, plus detection actions: switch modules, panic pay, Discord webhook or disconnect when anyone appears in your world.
+
+**Modes** — Chat, Toast, Both
 
 **General**
 
@@ -1117,6 +1275,35 @@ Popup / sound / chat when another player renders near you.
   Colour of the player's chunk box.
 - `sound` — *default `true`*  
   Play an alert sound.
+
+**Detection actions**
+
+- `detection-actions` — *default `false`*  
+  Act the moment the set of other players in your world changes (anyone the server sends you, at any distance): chat or toast, switch modules, panic pay, Discord webhook, disconnect.
+- `modules-to-toggle` — *default `""`, hidden until enabled*  
+  Modules to switch on or off when a player shows up, separated by commas (module names as Meteor shows them).
+- `disconnect` — *default `true`, hidden until enabled*  
+  Leave the server half a second after a player shows up.
+- `notification-mode` — *default `PdNotificationMode.Both`, hidden until enabled*  
+  Tell you in chat, with a toast, or both.
+- `toggle-on-detect` — *default `true`, hidden until enabled*  
+  Turn player-detector++ off after the first detection.
+- `user-whitelist` — *default `""`, hidden until enabled*  
+  Names that never count, separated by commas.
+- `webhook` — *default `false`, hidden until enabled*  
+  Post an alert to a Discord webhook when a player shows up.
+- `webhook-url` — *default `""`, hidden until enabled*  
+  The Discord webhook URL to post to.
+- `self-ping` — *default `false`, hidden until enabled*  
+  Mention you in the webhook post.
+- `discord-id` — *default `""`, hidden until enabled*  
+  Your Discord user ID, for the mention.
+- `enable-panic-pay` — *default `false`, hidden until enabled*  
+  Pay a set amount to a set player the moment someone shows up.
+- `target-player` — *default `""`, hidden until enabled*  
+  Who panic pay pays.
+- `amount` — *default `""`, hidden until enabled*  
+  How much panic pay sends.
 
 
 ### rare-finder++
@@ -1518,6 +1705,22 @@ Alerts (popup/chat/sound) when likely staff go online or offline.
 - `panel-text-color` — *default `rgba(255, 80, 80, 255)`, hidden until enabled*  
   Colour of the names in the panel.
 
+**DonutSMP staff list**
+
+- `donut-staff-list` — *default `false`*  
+  Keep a list of the DonutSMP staff online (from the known staff and their ranks), mark the vanished and spectating ones, tell you which are on your shard and sound an alarm when one is watching you. Shown in the panel.
+- `server-alert` — *default `true`, hidden until enabled*  
+  Alarm when a staff member is proven to be on your shard (region), not just online somewhere on the server.
+
+**Staff live**
+
+- `staff-live` — *default `false`*  
+  Tell you when DonutSMP staff go live on YouTube or TikTok: a chat line with a watch link, a chime, and a line in the panel with the stream title while they are live. Checks the channels below over the internet.
+- `channels` — *default `"yt:wizoxlol", "yt:pastagamer08", "tt:pastagamer08", "tt:theauzzi", "tt:u_vv7_", "yt:DrDonutt"`, hidden until enabled*  
+  Channels to watch, as yt:handle or tt:handle.
+- `check-every` — *default `60`, hidden until enabled*  
+  How often to check the channels, in seconds.
+
 
 ### stronghold-finder++
 
@@ -1767,17 +1970,32 @@ Fighting tools. Anything that fabricates movement or timing is marked (risky) an
 
 ### attribute-swap++
 
-Swaps slots on attack to refresh weapon attributes/cooldown.
+Swaps slots on attack to refresh weapon attributes/cooldown, and swaps to a Lunge spear to lunge or poke past sword reach.
 
 **General**
 
-- `swap-slot` — *default `9`*  
+- `swap-on-attack` — *default `true`*  
+  Bounce through another hotbar slot each time you attack.
+- `swap-slot` — *default `9`, hidden until enabled*  
   Hotbar slot to bounce through (1-9).
+
+**Spear swap**
+
+- `spear-swap` — *default `false`*  
+  Swap to your Lunge spear and lunge on a key, and optionally poke enemies past sword reach.
+- `lunge-key` — *default `Keybind.none()`, hidden until enabled*  
+  Key that swaps to your best Lunge spear and lunges.
+- `reach-poke` — *default `false`, hidden until enabled*  
+  When you click at an enemy past sword reach but within 4.4 blocks, stab them with a spear instead.
+- `switch-back` — *default `true`, hidden until enabled*  
+  Go back to the slot you were holding after the stab.
 
 
 ### auto-city++
 
 Breaks the block beside a target in a hole to expose them.
+
+**Modes** — Classic, Precise
 
 **General**
 
@@ -1787,6 +2005,8 @@ Breaks the block beside a target in a hole to expose them.
   Randomly space out the block-break so it isn't a perfect fixed rhythm (%).
 - `break-range` — *default `5`*  
   How far away you can break (blocks).
+- `engine` — *default `Engine.Classic`*  
+  Classic keeps breaking the side block of any target in a hole while on. Precise picks the best enemy in a hole, mines the surround block a crystal can blow through with the right tool and a human turn, says what happened, then turns itself off so the crystal aura can finish.
 
 
 ### auto-log++
@@ -1809,6 +2029,8 @@ Auto anchor/bed aura (place, charge, detonate on nearby enemies).
 
 **Modes** — Anchor, Bed
 
+**Modes** — Classic, Precise
+
 **General**
 
 - `mode` — *default `Mode.Anchor`*  
@@ -1823,6 +2045,8 @@ Auto anchor/bed aura (place, charge, detonate on nearby enemies).
   Only detonate if it would deal at least this to the target.
 - `max-self-damage` — *default `8`*  
   Never detonate if it would deal more than this to you.
+- `engine` — *default `Engine.Classic`*  
+  Classic is the original bombaura++ (anchors and beds). Precise places, charges and detonates anchors where they hurt the target most and you least, turns at a human pace and keeps clear of loot; its settings are in the Precise engine group.
 
 **Bypass**
 
@@ -1830,6 +2054,21 @@ Auto anchor/bed aura (place, charge, detonate on nearby enemies).
   Chance (%) to skip a step this cycle, like a human hesitating. 0 = never (fastest but most robotic).
 - `timing-jitter` — *default `0`*  
   Randomly vary the step delay by +/- this % so it isn't a perfect fixed rhythm.
+
+**Precise engine**
+
+- `precise-min-damage` — *default `6`*  
+  Least damage an anchor has to deal to the target to be worth placing.
+- `precise-max-self-damage` — *default `6`*  
+  Most damage an anchor may deal to you.
+- `precise-render` — *default `true`*  
+  Show the chosen spot with the damage it deals to the target and to you.
+- `precise-render-color` — *default `rgba(255, 154, 60, 255)`, hidden until enabled*  
+  Colour of the chosen-spot box.
+- `precise-turn-speed` — *default `4.5`*  
+  How fast the engine turns toward a spot (higher is faster).
+- `precise-protect-loot` — *default `true`*  
+  Never blow up an anchor next to dropped items worth keeping.
 
 
 ### bow-aimbot++
@@ -1846,7 +2085,9 @@ Auto-aims your bow at the nearest target while drawing.
 
 ### combat-extras++
 
-Small combat helpers: bow-spam, auto-exp, d-tap, friend guard, hover totem, jump reset and knockback delay.
+Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset and knockback delay.
+
+**Modes** — W_Tap, S_Tap
 
 **General**
 
@@ -1897,22 +2138,89 @@ Small combat helpers: bow-spam, auto-exp, d-tap, friend guard, hover totem, jump
 - `kb-only-near-enemies` — *default `true`, hidden until enabled*  
   Only delay knockback with an enemy player within 6 blocks.
 
+**Fast XP**
+
+- `fast-xp` — *default `false`*  
+  Throw experience bottles faster while you hold use with them in hand, by cutting the right-click delay. Unlike auto-exp it only throws while you hold the key.
+- `fast-xp-delay` — *default `0`, hidden until enabled*  
+  Ticks between throws. 0 throws every tick.
+
+**W tap**
+
+- `w-tap` — *default `false`*  
+  Right after a sprint hit, let go of forward for a moment so your sprint resets and the next hit knocks back too.
+- `w-tap-mode` — *default `WTapMode.W_Tap`, hidden until enabled*  
+  W Tap lets go of forward; S Tap also presses back for the moment.
+- `w-tap-hold` — *default `1`, hidden until enabled*  
+  Ticks to keep forward released.
+
 
 ### combat-macros++
 
-Anchor / wind-pearl combo macros on a keybind.
+Anchor / wind-pearl combo macros on a keybind, plus right-click anchor and crystal macros and a key to throw pearls or wind charges.
 
 **Modes** — Anchor, WindPearl
+
+**Modes** — Single, Double
+
+**Modes** — Detonate, Cancel
 
 **General**
 
 - `macro` — *default `Which.Anchor`*  
   The command/text the macro runs.
 
+**Anchor macro**
+
+- `anchor-macro` — *default `false`*  
+  Hold right-click with a respawn anchor to place, charge and blow it up, with an optional glowstone guard block. While this is on, combat-macros++ stays on and runs it instead of the one-shot macro above.
+- `anchor-mode` — *default `AmMode.Single`, hidden until enabled*  
+  Single charges and blows one anchor; Double places a second anchor for a bigger blast.
+- `anchor-delay` — *default `0`, hidden until enabled*  
+  Ticks to wait between steps.
+- `safe-anchor` — *default `true`, hidden until enabled*  
+  Put a glowstone between you and the anchor before it goes off, to block the blast.
+- `if-unguarded` — *default `AmWithoutGuard.Detonate`, hidden until enabled*  
+  What to do when the glowstone guard cannot be placed: blow it anyway, or cancel.
+- `anchor-switch-back` — *default `false`, hidden until enabled*  
+  Go back to the slot you were holding afterwards.
+- `protect-loot` — *default `true`, hidden until enabled*  
+  Do not blow anchors while a killed player's loot is lying nearby.
+
+**Crystal macro**
+
+- `crystal-macro` — *default `false`*  
+  Hold right-click with crystals to break and place them at your crosshair, placing obsidian first when needed. While this is on, combat-macros++ stays on and runs it instead of the one-shot macro above.
+- `break-delay` — *default `0`, hidden until enabled*  
+  Ticks between breaking crystals.
+- `place-delay` — *default `0`, hidden until enabled*  
+  Ticks between placing crystals.
+- `auto-obsidian` — *default `true`, hidden until enabled*  
+  Place obsidian first when you aim at a spot a crystal cannot go.
+- `obsidian-delay` — *default `2`, hidden until enabled*  
+  Ticks to wait after placing obsidian.
+- `crystal-switch-back` — *default `true`, hidden until enabled*  
+  Go back to the slot you were holding when you let go.
+- `max-self-damage` — *default `8`, hidden until enabled*  
+  Never place a crystal that would hurt you more than this.
+- `human-pace` — *default `true`, hidden until enabled*  
+  Keep the click pace near a fast human's.
+
+**Key throw**
+
+- `key-throw` — *default `false`*  
+  Throw an ender pearl or a wind charge with a key and swap back to your item. While this is on, combat-macros++ stays on and runs it instead of the one-shot macro above.
+- `pearl-key` — *default `Keybind.none()`, hidden until enabled*  
+  Key that throws an ender pearl.
+- `wind-charge-key` — *default `Keybind.none()`, hidden until enabled*  
+  Key that throws a wind charge.
+
 
 ### crystal-aura++
 
 Places and blows end crystals for you. Also carries the helpers: crystals you hit vanish on your client straight away so you can chain into the next one, and the best spot to place is highlighted. Turn place and break off to use it as helpers only.
+
+**Modes** — Classic, Precise
 
 **General**
 
@@ -1940,6 +2248,8 @@ Places and blows end crystals for you. Also carries the helpers: crystals you hi
   Ticks between breaks.
 - `max-self-damage` — *default `8`*  
   Don't act if it would deal more than this much damage to you.
+- `engine` — *default `Engine.Classic`*  
+  Classic is the original crystal-aura++ (the settings in this group, Helpers and Bypass). Precise picks the spot worth the most damage to the target for the least to you, works anchors in with bombaura++ on its Precise engine, turns at a human pace and keeps loot safe; its settings are in the Precise engine group.
 
 **Helpers**
 
@@ -1958,6 +2268,41 @@ Places and blows end crystals for you. Also carries the helpers: crystals you hi
   Chance (%) to skip an attack this tick, like a human misclicking. 0 = never miss (fastest but most robotic).
 - `timing-jitter` — *default `0`*  
   Randomly vary the delays by +/- this % so they aren't a perfect fixed rhythm.
+
+**Precise engine**
+
+- `precise-require-hold` — *default `false`*  
+  Only run while the hold key is held down.
+- `precise-hold-key` — *default `Keybind.fromButton(3)`, hidden until enabled*  
+  Key (or mouse button) that has to be held for the aura to run when require hold is on.
+- `precise-place-delay` — *default `0`*  
+  Ticks to wait between placing crystals.
+- `precise-break-delay` — *default `0`*  
+  Ticks to wait between breaking crystals.
+- `precise-min-damage` — *default `4`*  
+  Least damage a crystal has to deal to the target to be worth placing or breaking.
+- `precise-max-self-damage` — *default `8`*  
+  Most damage a crystal may deal to you.
+- `precise-face-place` — *default `true`*  
+  Allow crystals at the target's face height when they are in a hole and low on health.
+- `precise-force-face-place` — *default `Keybind.none()`*  
+  Hold this key to face-place regardless of the target's health.
+- `precise-auto-obsidian` — *default `true`*  
+  Place obsidian to crystal on when there is no good spot.
+- `precise-switch-back` — *default `true`*  
+  Go back to the slot you were holding once the aura is idle.
+- `precise-turn-speed` — *default `4.5`*  
+  How fast the aura turns toward a spot (higher is faster).
+- `precise-view-angle` — *default `90`*  
+  Only use spots within this many degrees of where you are looking.
+- `precise-humanize` — *default `true`*  
+  Turn and click at a human pace instead of snapping instantly.
+- `precise-protect-loot` — *default `true`*  
+  Never blow up a crystal next to dropped items worth keeping.
+- `precise-render` — *default `true`*  
+  Show the chosen spot with the damage it deals to the target and to you.
+- `precise-render-color` — *default `rgba(214, 92, 255, 255)`, hidden until enabled*  
+  Colour of the chosen-spot box.
 
 
 ### crystal-optim++
@@ -1978,6 +2323,11 @@ Makes crystals you hit vanish on your client straight away so you can chain into
   Never suggest a placement that would deal more than this much damage to you.
 - `color` — *default `rgba(0, 255, 0, 90)`, hidden until enabled*  
   Colour of the best-placement highlight.
+
+**Smart removal**
+
+- `smart-removal` — *default `false`*  
+  Instead of the desync fix above, remove only the crystal your hit really breaks on the server (it checks your weapon, cooldown and the crystal's state), and put it back if the server keeps it.
 
 
 ### fast-bow++
@@ -2004,7 +2354,7 @@ Draw bows and crossbows much faster than normal.
 
 ### godmode++
 
-Makes you effectively unkillable — negates fall damage, knockback and other harm. How much applies depends on the server.
+Makes you effectively unkillable — negates fall damage, knockback and other harm, with a DonutSMP-specific no fall. How much applies depends on the server.
 
 **General**
 
@@ -2021,6 +2371,11 @@ Makes you effectively unkillable — negates fall damage, knockback and other ha
 - `regen` — *default `true`*  
   Continuously heals you back to full (works alongside or instead of full invincibility). How much applies depends on the server.
 
+**DonutSMP no fall**
+
+- `donut-no-fall` — *default `false`*  
+  The old client's DonutSMP no fall: after a fall of more than 3 blocks it rewrites your movement packets as not on the ground until you have landed for a few packets, so DonutSMP never counts the fall. Used instead of no-fall-damage above.
+
 
 ### hit-particles++
 
@@ -2028,12 +2383,213 @@ Spawns particles on the entity you attack.
 
 **Modes** — Crit, Damage, Flame, Heart, Explosion
 
+**Modes** — Crit, Magic_Crit, Spark, Flame, Soul_Flame, End_Rod, Totem, Heart, Dust
+
+**Modes** — Impact, Body
+
+**Modes** — Living, Players, All
+
+**Modes** — Custom, Accent
+
+**Modes** — Mixed, Ankh, Scarab, Sand, Spark
+
+**Modes** — Spark, Sand, Ankh, Scarab, Mixed
+
+**Modes** — Sand, Spark, Ankh, Scarab, Mixed
+
+**Modes** — Theme, Manual
+
 **General**
 
 - `particle` — *default `Particle.Crit`*  
   Which particle to use.
 - `count` — *default `12`*  
   How many particles to spawn.
+
+**Impact bursts**
+
+- `impact-bursts` — *default `false`*  
+  Use impact bursts instead of the classic burst above: fired on the hit itself and aimed out from where it landed, with more particle types, crits only and a target filter.
+- `type` — *default `IbType.Crit`, hidden until enabled*  
+  Which particle the burst uses.
+- `amount` — *default `10`, hidden until enabled*  
+  How many particles each hit spawns.
+- `spread` — *default `1`, hidden until enabled*  
+  How far and fast the burst spreads.
+- `origin` — *default `IbOrigin.Impact`, hidden until enabled*  
+  Impact starts the burst where the hit landed; Body spreads it over the whole target.
+- `only-crits` — *default `false`, hidden until enabled*  
+  Only burst on critical hits.
+- `targets` — *default `IbTargets.Living`, hidden until enabled*  
+  Which hits get a burst: living things, only players, or anything you hit.
+- `dust-color-mode` — *default `IbDustColorMode.Accent`, hidden until enabled*  
+  Accent follows the Meteor GUI accent colour; Custom uses the colour below.
+- `dust-color` — *default `rgba(245, 245, 247, 255)`, hidden until enabled*  
+  Dust colour when the colour mode is Custom.
+- `dust-size` — *default `1`, hidden until enabled*  
+  Size of the dust specks.
+
+**Glyph particles**
+
+- `glyph-particles` — *default `false`*  
+  Draw ankh, scarab, sand and spark glyphs in the world when a totem pops, behind flying pearls, arrows and tridents, and under your feet as you walk.
+- `pops` — *default `true`, hidden until enabled*  
+  Burst glyphs out of anyone who pops a totem.
+- `pop-glyph` — *default `GpPopGlyph.Mixed`, hidden until enabled*  
+  Which glyph totem pops use. Mixed cycles through all of them.
+- `pop-burst` — *default `26`, hidden until enabled*  
+  How many glyphs a totem pop throws out.
+- `own-pops` — *default `true`, hidden until enabled*  
+  Burst glyphs when your own totem pops too.
+- `projectiles` — *default `true`, hidden until enabled*  
+  Leave a glyph trail behind flying projectiles.
+- `pearls` — *default `true`, hidden until enabled*  
+  Trail ender pearls.
+- `arrows` — *default `true`, hidden until enabled*  
+  Trail arrows.
+- `tridents` — *default `true`, hidden until enabled*  
+  Trail tridents.
+- `trail-glyph` — *default `GpTrailGlyph.Spark`, hidden until enabled*  
+  Which glyph the projectile trails use.
+- `trail-density` — *default `2`, hidden until enabled*  
+  Glyphs per projectile each tick.
+- `footsteps` — *default `false`, hidden until enabled*  
+  Kick up glyphs under your feet as you walk.
+- `step-glyph` — *default `GpStepGlyph.Sand`, hidden until enabled*  
+  Which glyph your footsteps use.
+- `step-density` — *default `2`, hidden until enabled*  
+  Glyphs per step each tick.
+- `size` — *default `1`, hidden until enabled*  
+  Size of every glyph.
+- `lifetime` — *default `1.4`, hidden until enabled*  
+  How long a glyph lasts, in seconds.
+- `limit` — *default `240`, hidden until enabled*  
+  Most glyphs alive at once.
+- `halo` — *default `true`, hidden until enabled*  
+  Draw a soft glow around each glyph.
+- `color-mode` — *default `GpColorMode.Theme`, hidden until enabled*  
+  Theme follows the Meteor GUI accent colour; Manual uses the two colours below.
+- `main-color` — *default `rgba(64, 134, 246, 255)`, hidden until enabled*  
+  Main glyph colour when the colour mode is Manual.
+- `second-color` — *default `rgba(27, 60, 158, 255)`, hidden until enabled*  
+  Second glyph colour when the colour mode is Manual.
+
+
+### pvp-bot++
+
+Fights the nearest enemy player on its own: with a sword or axe (keeping out of their reach while charging, timing crits, strafing, eating golden apples), or with crystals and anchors (steering the crystal, anchor and city modules, guarding, eating, mending, refilling and pearling).
+
+**Modes** — Sword, Crystal, Tpahere
+
+**Modes** — Patient, Aggressive
+
+**Modes** — A_to_Z, Z_to_A, Random
+
+**General**
+
+- `mode` — *default `Mode.Sword`*  
+  Sword fights up close with a sword or axe. Crystal fights with end crystals and respawn anchors, steering crystal-aura++, bombaura++ and auto-city++ on their precise engines. Tpahere sends /tpahere to online players one at a time and fights whoever arrives (servers can detect this).
+
+**Sword**
+
+- `style` — *default `Style.Patient`*  
+  Patient waits for full-charge swings at a safe distance; Aggressive pushes in closer and crits more often.
+- `fight-range` — *default `16`, hidden until enabled*  
+  How far away (blocks) an enemy player can be to be picked as a target.
+- `turn-speed` — *default `1.0`, hidden until enabled*  
+  How quickly the bot turns to face its target, relative to a person.
+- `strafe` — *default `true`, hidden until enabled*  
+  Circle sideways around the target while fighting.
+- `jump-crits` — *default `true`, hidden until enabled*  
+  Jump so swings land as critical hits when it is safe to.
+- `jump-reset` — *default `true`, hidden until enabled*  
+  Jump on the tick a hit lands on you, to take less knockback.
+- `gapple-below-hp` — *default `10`, hidden until enabled*  
+  Eat a golden apple once health drops to this (0 = never).
+
+**Crystal**
+
+- `crystal-range` — *default `16`, hidden until enabled*  
+  How far away (blocks) an enemy player can be to be picked as a target.
+- `crystal-anchors` — *default `true`, hidden until enabled*  
+  Fight with respawn anchors as well as crystals (never in the Nether).
+- `crystal-knock-up` — *default `true`, hidden until enabled*  
+  Hit the target into the air so crystals catch them off the ground.
+- `crystal-break-holes` — *default `true`, hidden until enabled*  
+  Mine open the target's hole with auto-city++ when they camp in one.
+- `crystal-guard-anchors` — *default `true`, hidden until enabled*  
+  Keep the target from using your own anchors against you.
+- `crystal-surround` — *default `true`, hidden until enabled*  
+  Box your own feet in obsidian when it is safe to.
+- `crystal-eat-below` — *default `14`, hidden until enabled*  
+  Eat a golden apple once health drops to this.
+- `crystal-mend-armor` — *default `true`, hidden until enabled*  
+  Throw experience bottles at your feet to mend damaged armour between fights.
+- `crystal-escape-pearls` — *default `true`, hidden until enabled*  
+  Throw an ender pearl away when about to die with no totem.
+- `crystal-chase-pearls` — *default `true`, hidden until enabled*  
+  Follow a target who pearls away.
+- `crystal-refill` — *default `true`, hidden until enabled*  
+  Keep the hotbar stocked with crystals, obsidian, anchors, glowstone and totems from your inventory.
+- `crystal-learn` — *default `true`, hidden until enabled*  
+  Remember how each rival fights between sessions (saved in the Shama config folder) and adapt to them.
+- `crystal-strafe` — *default `true`, hidden until enabled*  
+  Circle around the target while fighting.
+
+**Tpahere**
+
+- `tpa-command` — *default `TpCommand.tpahere`, hidden until enabled*  
+  Send /tpahere (they come to you) or /tpa (you go to them).
+- `tpa-order` — *default `TpOrder.A_to_Z`, hidden until enabled*  
+  Which order to go through online players' names.
+- `tpa-letters` — *default `""`, hidden until enabled*  
+  Only send to names starting with these letters: leave empty for all, or e.g. abc or k-m.
+- `tpa-start-letter` — *default `""`, hidden until enabled*  
+  Letter to start from in the order.
+- `tpa-numbers` — *default `false`, hidden until enabled*  
+  Also go through names starting with 0-9 and _.
+- `tpa-bedrock` — *default `false`, hidden until enabled*  
+  Only send to Bedrock players (names starting with a dot).
+- `tpa-repeat` — *default `true`, hidden until enabled*  
+  Start over from the first letter after the last one.
+- `tpa-delay` — *default `1`, hidden until enabled*  
+  Seconds between requests.
+- `tpa-skip-offline` — *default `true`, hidden until enabled*  
+  Skip players who have left before their turn comes.
+- `tpa-joiners-first` — *default `false`, hidden until enabled*  
+  Send to players who just joined before continuing the order.
+- `tpa-never-request` — *default `empty`, hidden until enabled*  
+  Names that never get a request.
+- `tpa-send-minutes` — *default `0`, hidden until enabled*  
+  Send requests for this many minutes, then rest (0 = never rest).
+- `tpa-rest-minutes` — *default `0`, hidden until enabled*  
+  Minutes to rest between sending spells.
+- `tpa-pause-radius` — *default `6`, hidden until enabled*  
+  Stop sending while any player is within this many blocks.
+- `tpa-resume-after` — *default `2.5`, hidden until enabled*  
+  Seconds to wait after the last player leaves the pause radius before sending again.
+- `tpa-attack` — *default `true`, hidden until enabled*  
+  Hit players who arrive within the attack radius.
+- `tpa-attack-radius` — *default `1.5`, hidden until enabled*  
+  How close (blocks) an arriving player has to be before you hit them.
+- `tpa-sword-slot` — *default `0`, hidden until enabled*  
+  Hotbar slot of your sword (0 = find one).
+- `tpa-eat-below` — *default `5`, hidden until enabled*  
+  Eat a golden apple below this many hearts (0 = never).
+- `tpa-apple-slot` — *default `0`, hidden until enabled*  
+  Hotbar slot of your apples (0 = find them).
+- `tpa-eat-cooldown` — *default `2.5`, hidden until enabled*  
+  Seconds to wait between apples.
+- `tpa-enchanted-first` — *default `false`, hidden until enabled*  
+  Eat enchanted golden apples before plain ones.
+- `tpa-auto-respawn` — *default `true`, hidden until enabled*  
+  Respawn straight away after dying.
+- `tpa-respawn-command` — *default `""`, hidden until enabled*  
+  Command to run after respawning, e.g. /home.
+- `tpa-auto-sell` — *default `true`, hidden until enabled*  
+  Sell what you pick up with /sell, keeping the never-sell items.
+- `tpa-never-sell` — *default `"diamond_sword", "golden_apple", "totem_of_undying"`, hidden until enabled*  
+  Items auto sell always keeps.
 
 
 ### self-defense++
@@ -2102,7 +2658,7 @@ Auto-fly pursuit that holds an offset over the nearest target.
 
 ### click-tp++
 
-Blink forward along your look. Bind a key and tap it.
+Blink forward along your look, or teleport onto any block you right-click.
 
 **General**
 
@@ -2110,6 +2666,11 @@ Blink forward along your look. Bind a key and tap it.
   Maximum distance in blocks.
 - `steps` — *default `4`*  
   Packets to split the jump into (more = smoother/safer).
+
+**Right-click teleport**
+
+- `right-click-teleport (risky)` — *default `false`*  
+  Keep click-tp++ on and teleport onto any block you right-click with an empty hand or a tool, up to 210 blocks away. Sends a burst of on-ground packets first so the server accepts the long move. Replaces the one-shot blink above.
 
 
 ### elytra-fly++
@@ -2254,10 +2815,17 @@ Smooth free-flying detached camera with pathing / rotate / sneak options.
 - `allow-pathing` — *default `false`*  
   Don't lock movement keys, so Baritone / the player can still path while the camera flies free.
 
+**Follow chunks**
+
+- `follow-chunks` — *default `false`*  
+  The old client's freecam chunk follow: move the client's chunk centre with the camera and widen the load distance as you fly out, so terrain keeps showing far from your body.
+- `chunk-distance` — *default `12`, hidden until enabled*  
+  Chunks to keep around the camera before the centre moves half way toward it.
+
 
 ### jumps++
 
-High / long / air / auto jump in one module.
+High / long / air / auto jump in one module, and no jump delay.
 
 **General**
 
@@ -2273,6 +2841,15 @@ High / long / air / auto jump in one module.
   Allow jumping again in mid-air.
 - `auto-jump` — *default `false`*  
   Jump automatically whenever possible.
+
+**No jump delay**
+
+- `no-jump-delay` — *default `false`*  
+  Cut the short wait the game makes you take between jumps while you hold jump.
+- `jump-cooldown` — *default `0`, hidden until enabled*  
+  Ticks to wait between jumps instead of the normal 10.
+- `jump-variance` — *default `0`, hidden until enabled*  
+  Add up to this many random ticks to each wait, so the rhythm is not exact.
 
 
 ### mirror++
@@ -2383,6 +2960,25 @@ Lets you move freely through blocks. Works where the server doesn't correct your
 - `auto-descend` — *default `false`*  
   Sink straight down through blocks automatically, no need to hold sneak. Good for dropping through a floor. Ignored while fly is on unless you also press sneak.
 
+**Boat noclip**
+
+- `boat-noclip (risky)` — *default `false`*  
+  Fly the boat you are riding through blocks and entities: forward and the side keys steer, jump rises, sprint sinks. The moves are paced to what the server accepts, with lava protection and an anti fly kick. Works on servers, unlike the player noclip above.
+- `boat-speed` — *default `10`, hidden until enabled*  
+  Boat speed in open air, blocks a second.
+- `boat-speed-inside-blocks` — *default `5`, hidden until enabled*  
+  Boat speed while passing through blocks, blocks a second.
+- `boat-vertical-speed` — *default `6`, hidden until enabled*  
+  How fast jump and sprint move the boat up and down, blocks a second.
+- `boat-fall-speed` — *default `0`, hidden until enabled*  
+  How fast the boat sinks when you press nothing, blocks a second.
+- `lava-protection` — *default `true`, hidden until enabled*  
+  Stop the boat before it moves into lava.
+- `anti-fly-kick` — *default `true`, hidden until enabled*  
+  Dip the boat now and then so the server does not kick you for flying.
+- `anti-kick-delay` — *default `40`, hidden until enabled*  
+  Ticks between anti fly kick dips.
+
 
 ### reverse-step++
 
@@ -2432,7 +3028,7 @@ Move faster than normal. How much you can get away with depends on the server's 
 
 ### travel++
 
-Baritone takes you to a position — straight there, or through the Nether along the highways, mining through or digging the highway out as it goes.
+Baritone takes you to a position — straight there, or through the Nether along the highways, mining through or digging the highway out as it goes. Or fly there with the elytra autopilot, which lands, repairs, eats and restocks on the way.
 
 **Modes** — Overworld, Nether
 
@@ -2501,15 +3097,53 @@ Baritone takes you to a position — straight there, or through the Nether along
 - `stuck-after` — *default `45`*  
   Seconds without real progress before the current goal is handed to Baritone again. After three tries without progress a point on the way is skipped; the destination itself is never skipped — the trip stops and tells you instead.
 
+**Elytra autopilot**
+
+- `elytra-autopilot` — *default `false`*  
+  Fly there with an elytra and rockets instead of walking with Baritone, then land at the target. Repairs the elytra with XP, eats, and buys rockets and XP bottles from /ah on the way. Overworld and End only.
+- `elytra-target` — *default `""`, hidden until enabled*  
+  Where to fly, as x z (12k -3.5k works too). Leave it empty to fly to x and z above.
+- `cruise-altitude` — *default `290`, hidden until enabled*  
+  Height to cruise at.
+- `repair-with-xp` — *default `true`, hidden until enabled*  
+  Repair the elytra with XP bottles when it runs low.
+- `buy-rockets` — *default `true`, hidden until enabled*  
+  Buy rockets from /ah when you run low.
+- `rocket-stacks` — *default `3`, hidden until enabled*  
+  How many stacks of rockets to buy each time.
+- `rocket-price` — *default `"60k"`, hidden until enabled*  
+  Most to pay for a stack of 64 rockets, e.g. 60k.
+- `buy-xp` — *default `true`, hidden until enabled*  
+  Buy XP bottles from /ah when you run low.
+- `xp-stacks` — *default `2`, hidden until enabled*  
+  How many stacks of XP bottles to buy each time.
+- `xp-price` — *default `"450k"`, hidden until enabled*  
+  Most to pay for a stack of 64 XP bottles, e.g. 450k.
+- `trip-spend-limit` — *default `"2m"`, hidden until enabled*  
+  Most to spend on the whole trip, e.g. 2m. 0 means no limit.
+- `disconnect-on-arrival` — *default `true`, hidden until enabled*  
+  Leave the server when you arrive.
+- `status-line` — *default `true`, hidden until enabled*  
+  Show a status line above the hotbar while flying.
+
 
 ### trident-boost++
 
-Riptide-launch in any conditions with a trident.
+Riptide-launch in any conditions with a trident, or let real riptide work out of water and charge faster.
 
 **General**
 
 - `power` — *default `2.5`*  
   Strength of the effect.
+
+**Trident util**
+
+- `trident-util` — *default `false`*  
+  The old client's trident util: use riptide out of water and charge tridents faster, the normal way through the game.
+- `charge-scale` — *default `0`, hidden until enabled*  
+  Share of the normal charge time a throw or riptide needs. 0 needs almost none.
+- `no-water` — *default `true`, hidden until enabled*  
+  Allow riptide without water or rain.
 
 
 ## Player
@@ -2554,6 +3188,15 @@ Auto-tool + auto-mount (and more) in one module.
   Name-tag nearby un-named animals (needs a name tag in hotbar).
 - `auto-armor` — *default `false`*  
   Equip the best armor from your inventory into empty armor slots.
+
+**Legit auto tool**
+
+- `legit-auto-tool` — *default `false`*  
+  Use the old client's auto tool instead of auto-tool above: it only changes your hotbar slot like a player, with a short delay, knows DonutSMP shard pickaxes and drills, and goes back to your slot when you stop mining.
+- `drill-instabreak` — *default `true`, hidden until enabled*  
+  Switch to a netherite pickaxe or shard pickaxe when it breaks the block instantly.
+- `switch-delay` — *default `true`, hidden until enabled*  
+  Wait 2 ticks before each switch, like a player would.
 
 
 ### chunk-reloader++
@@ -2875,11 +3518,61 @@ Builds a litematica schematic through the ordinary placement path — real rotat
 
 ### swing-speed++
 
-Controls how fast your arm swings — a set speed, a fixed duration, or auto-timed to whatever you're doing (mining a block, attacking, or using any item like fireworks).
+Controls how fast your arm swings — a set speed, a fixed duration, or auto-timed to whatever you're doing (mining a block, attacking, or using any item like fireworks). Can also show your 3D arm holding the item and turn your sword into a CS-style knife with inspect animations.
 
 **Modes** — Speed, Custom, Auto
 
 **Modes** — AttackCooldown, CustomTicks
+
+**Modes** — All_Items, Weapons_Tools
+
+**Modes** — None, Butterfly, Karambit, Katana
+
+**Modes** — Classic, Twirl
+
+**Modes** — Swords, Weapons, Any_Item
+
+**Modes** — Slash, Chop, Hook, Spin, Double_Tap, Push
+
+**3D hand**
+
+- `3d-hand` — *default `false`*  
+  Show your own arm holding the item in first person: swords, tools, items and blocks.
+- `hand-items` — *default `HmItems.All_Items`, hidden until enabled*  
+  Which held items get the arm: everything, or only weapons and tools.
+- `main-hand` — *default `true`, hidden until enabled*  
+  Show the arm for your main hand.
+- `off-hand` — *default `true`, hidden until enabled*  
+  Show the arm for your off hand.
+
+**CS knife**
+
+- `cs-knife` — *default `false`*  
+  Knife skins for your sword and CS-style inspects on a key (F by default). Hold the key to keep the knife spinning.
+- `inspect-key` — *default `Keybind.fromKey(70)`, hidden until enabled*  
+  Key that plays the inspect animation. Hold it to keep spinning.
+- `skin` — *default `WiSkin.Butterfly`, hidden until enabled*  
+  Which knife your sword turns into. None keeps the sword and only plays the inspect.
+- `inspect-style` — *default `WiStyle.Classic`, hidden until enabled*  
+  Inspect animation for items that are not a knife.
+- `inspect-items` — *default `WiItems.Swords`, hidden until enabled*  
+  Which items can be inspected: swords, swords and other weapons, or anything you hold.
+- `inspect-speed` — *default `1`, hidden until enabled*  
+  How fast the inspect plays.
+- `knife-size` — *default `1`, hidden until enabled*  
+  Size of the knife in your hand.
+- `show-arm` — *default `true`, hidden until enabled*  
+  Draw your own arm holding the knife or tool.
+- `deploy` — *default `true`, hidden until enabled*  
+  Play the draw animation when you switch to the knife.
+- `slash-trail` — *default `true`, hidden until enabled*  
+  Leave a glowing trail behind the blade when you swing.
+- `trail-length` — *default `0.14`, hidden until enabled*  
+  How long the slash trail lasts, in seconds.
+- `sparkles` — *default `true`, hidden until enabled*  
+  A small sparkle runs along the blade during the inspect.
+- `sneak-skips` — *default `true`, hidden until enabled*  
+  Holding sneak lets the inspect key go through to the game instead.
 
 **General**
 
@@ -2897,6 +3590,21 @@ Controls how fast your arm swings — a set speed, a fixed duration, or auto-tim
   How fast the swing is when you use an item in Auto mode (lower = faster).
 - `auto-cap` — *default `60`, hidden until enabled*  
   Clamp auto swings to at most this many ticks (very hard blocks like obsidian).
+
+**Swing animation**
+
+- `swing-animation` — *default `false`*  
+  The old client's swing animations: replace your first-person swing with a slash, chop, hook, spin, double tap or push.
+- `swing-style` — *default `SwStyle.Slash`, hidden until enabled*  
+  Which swing to play.
+- `swing-tempo` — *default `1`, hidden until enabled*  
+  How fast the styled swing plays. Higher is faster.
+- `swing-intensity` — *default `1`, hidden until enabled*  
+  How far the styled swing moves your hand.
+- `swing-offhand` — *default `true`, hidden until enabled*  
+  Style your off-hand swing too.
+- `swing-combat-only` — *default `false`, hidden until enabled*  
+  Only style the swing while you are fighting: a hit in the last 3 seconds, or a player or monster under your crosshair.
 
 
 ### timer++
@@ -3064,6 +3772,8 @@ Custom FOV, view-bob, motion blur and colour grading.
   Force a specific FOV while active.
 - `fov` — *default `90`, hidden until enabled*  
   The field-of-view value to force.
+- `render-time-fov` — *default `false`, hidden until enabled*  
+  The old client's custom FOV: apply the FOV while the game draws instead of changing your FOV option, so values past 110 work, your option is never touched, chunks re-cull for the new view and screen overlays keep their size.
 - `no-view-bob` — *default `false`*  
   Disable view bobbing.
 
@@ -3141,6 +3851,25 @@ Client-side fakes for screenshots — a pay receipt that never sends, and a side
   Colour behind the sidebar.
 - `text-color` — *default `rgba(255, 255, 255, 255)`, hidden until enabled*  
   Colour of the rows.
+
+**Fake stats**
+
+- `fake-stats` — *default `false`*  
+  The old client's fake stats: on your screen only, show your own name and stats on the server's real sidebar and tab list instead of a separate panel. Blank stats get scrambled numbers.
+- `fake-name` — *default `"Shama"`, hidden until enabled*  
+  Name to show for you on the sidebar and tab list. Blank keeps your own.
+- `fake-money` — *default `"Shama"`, hidden until enabled*  
+  Money to show, e.g. 1.2B. Blank scrambles it.
+- `fake-shards` — *default `"Shama"`, hidden until enabled*  
+  Shards to show. Blank scrambles it.
+- `fake-kills` — *default `"Shama"`, hidden until enabled*  
+  Kills to show. Blank scrambles it.
+- `fake-deaths` — *default `"Shama"`, hidden until enabled*  
+  Deaths to show. Blank scrambles it.
+- `fake-playtime` — *default `"Shama"`, hidden until enabled*  
+  Playtime to show. Blank scrambles it.
+- `fake-team` — *default `"Shama"`, hidden until enabled*  
+  Team to show. Blank scrambles it.
 
 
 ### force-commands++
@@ -3293,6 +4022,10 @@ Rain + low-durability chat alerts, and a low health warning on the screen edges.
 
 - `rain` — *default `true`*  
   Notify when it starts raining.
+- `rain-toast` — *default `false`*  
+  The old client's weather notifier: also show an advancement-style toast when it starts raining, once the weather has held for a second.
+- `rain-toast-sound` — *default `true`, hidden until enabled*  
+  Play the challenge sound with the rain toast.
 - `low-durability` — *default `true`*  
   Warn when a tool is nearly broken.
 - `durability-threshold` — *default `20`, hidden until enabled*  
@@ -3322,6 +4055,18 @@ Rain + low-durability chat alerts, and a low health warning on the screen edges.
   Colour of the edge line.
 
 
+### order-ah-trader++
+
+DonutSMP: sells an item on the auction house, undercuts other sellers, relists when beaten and restocks itself through /order buy orders.
+
+**Modes** — Beat_Top_Order, Fixed
+
+**General**
+
+- `product` — *default `1`*  
+  Which of the five product slots to trade. Each slot keeps its own item and prices.
+
+
 ### packet-logger++
 
 Lists the network packets going past in chat — a debug tool for seeing what the server is actually sending.
@@ -3336,9 +4081,27 @@ Lists the network packets going past in chat — a debug tool for seeing what th
   Only log packets whose class name contains this (blank = all).
 
 
+### performance++
+
+Keeps Shama's background scanners inside a small time budget each tick so they don't drop frames, with an FPS readout. Turn it off to compare.
+
+**General**
+
+- `optimize-client` — *default `true`*  
+  Hold the scanners to the time budget below. Off lets them run as fast as they like.
+- `show-stats` — *default `true`*  
+  Show FPS and how long the scans took last tick in the bottom-right corner.
+- `frustum-culling` — *default `true`*  
+  Skip drawing scanner boxes that are off screen.
+- `scan-budget-ms` — *default `2.0`*  
+  How many milliseconds per tick the scanners may use together.
+
+
 ### ping-spoofer++
 
 Raises your measured ping by delaying KeepAlive packets, or delays all packets for fake lag.
+
+**Modes** — Dynamic, Always
 
 **General**
 
@@ -3367,6 +4130,19 @@ Raises your measured ping by delaying KeepAlive packets, or delays all packets f
   How many ticks to hold incoming packets before applying them.
 - `use-ticks` — *default `true`*  
   Use the tick counts above instead of the millisecond delay below.
+
+**Combat fake lag**
+
+- `combat-fake-lag (risky)` — *default `false`*  
+  Hold only your movement packets for a short delay so the server sees you a little behind. Dynamic lags only while you walk at a player you aim at; any hit, click or chat sends what was held first. Leaves the ping spoofing above alone.
+- `lag-mode` — *default `ClMode.Dynamic`, hidden until enabled*  
+  Dynamic lags only while you walk toward a player you are aiming at; Always lags all the time.
+- `lag-delay` — *default `100`, hidden until enabled*  
+  How long to hold movement packets, in milliseconds.
+- `lag-range` — *default `6`, hidden until enabled*  
+  How close the player you aim at must be for Dynamic to lag.
+- `show-server-position` — *default `true`, hidden until enabled*  
+  Draw a box where the server thinks you are while packets are held.
 
 
 ### swarm++

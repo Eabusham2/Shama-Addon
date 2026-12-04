@@ -82,7 +82,7 @@ public class OrderAhTrader extends Module {
     private volatile OrderAhBot bot;
 
     public OrderAhTrader() {
-        super(ShamaAddon.MISC, "order-ah-trader++", "DonutSMP: sells an item on the auction house, undercuts other sellers, relists when beaten and restocks itself through /order buy orders.");
+        super(shama.addon.ShamaAddon.MISC, "order-ah-trader++", "DonutSMP: sells an item on the auction house, undercuts other sellers, relists when beaten and restocks itself through /order buy orders.");
 
         for (int i = 0; i < PRODUCTS; i++) {
             int slot = i + 1;
