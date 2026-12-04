@@ -12,6 +12,7 @@ import net.minecraft.util.math.Vec3d;
  *   long-jump : launch forward with your movement direction when you jump.
  *   air-jump  : allow one extra jump while airborne.
  *   auto-jump : auto-jump whenever you're holding forward on the ground.
+ *   no-jump-delay : the old client's no jump delay, cutting the wait between jumps.
  */
 public class Jumps extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -22,10 +23,39 @@ public class Jumps extends Module {
     private final Setting<Boolean> airJump = sg.add(new BoolSetting.Builder().name("air-jump").description("Allow jumping again in mid-air.").defaultValue(false).build());
     private final Setting<Boolean> autoJump = sg.add(new BoolSetting.Builder().name("auto-jump").description("Jump automatically whenever possible.").defaultValue(false).build());
 
+    private final SettingGroup sgDelay = settings.createGroup("No jump delay");
+    private final Setting<Boolean> noJumpDelay = sgDelay.add(new BoolSetting.Builder().name("no-jump-delay").description("Cut the short wait the game makes you take between jumps while you hold jump.").defaultValue(false).build());
+    private final Setting<Integer> jumpCooldown = sgDelay.add(new IntSetting.Builder().name("jump-cooldown").description("Ticks to wait between jumps instead of the normal 10.").defaultValue(0).range(0, 9).sliderRange(0, 9).visible(noJumpDelay::get).build());
+    private final Setting<Integer> jumpVariance = sgDelay.add(new IntSetting.Builder().name("jump-variance").description("Add up to this many random ticks to each wait, so the rhythm is not exact.").defaultValue(0).range(0, 4).sliderRange(0, 4).visible(noJumpDelay::get).build());
+
+    public static volatile Jumps active;
+
     private boolean prevJump, usedAir, prevOnGround;
 
     public Jumps() {
-        super(shama.addon.ShamaAddon.MOVEMENT, "jumps++", "High / long / air / auto jump in one module.");
+        super(shama.addon.ShamaAddon.MOVEMENT, "jumps++", "High / long / air / auto jump in one module, and no jump delay.");
+    }
+
+    @Override
+    public void onActivate() {
+        active = this;
+    }
+
+    @Override
+    public void onDeactivate() {
+        active = null;
+    }
+
+    /** The old client's no jump delay, called by the jump-cooldown mixin: the wait to use instead of vanilla's. */
+    public int rearm(int vanillaTicks) {
+        if (!noJumpDelay.get()) return vanillaTicks;
+        int ticks = jumpCooldown.get();
+        int spread = jumpVariance.get();
+        if (spread > 0) {
+            ticks += java.util.concurrent.ThreadLocalRandom.current().nextInt(spread + 1);
+        }
+
+        return Math.min(vanillaTicks, ticks);
     }
 
     @EventHandler

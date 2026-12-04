@@ -12,6 +12,7 @@
     "HandModelHeldItemRendererMixin",
     "HiddenPlayersPacketMixin",
     "MouseScrollMixin",
+    "NoJumpDelayMixin",
     "PvpActionNoteMixin",
     "RenderTickCounterMixin",
     "TranslationGuardAnvilScreenMixin",
@@ -19,6 +20,7 @@
     "TranslationGuardKeybindMixin",
     "TranslationGuardLanguageMixin",
     "TranslationGuardSignEditScreenMixin",
+    "TridentUtilMixin",
     "WeaponInspectHeldItemRendererMixin"
   ],
   "injectors": {

@@ -14,6 +14,9 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.network.ClientPlayerEntity;
 
 /**
  * Godmode — does what's actually possible on each side, no fake promises.
@@ -76,8 +79,19 @@ public class Godmode extends Module {
         .build()
     );
 
+    private final SettingGroup sgDonut = settings.createGroup("DonutSMP no fall");
+    private final Setting<Boolean> donutNoFall = sgDonut.add(new BoolSetting.Builder()
+        .name("donut-no-fall")
+        .description("The old client's DonutSMP no fall: after a fall of more than 3 blocks it rewrites your movement packets as not on the ground until you have landed for a few packets, so DonutSMP never counts the fall. Used instead of no-fall-damage above.")
+        .defaultValue(false)
+        .onChanged(v -> this.donut.reset())
+        .build()
+    );
+
+    private final DonutNoFall donut = new DonutNoFall();
+
     public Godmode() {
-        super(shama.addon.ShamaAddon.COMBAT, "godmode++", "Makes you effectively unkillable — negates fall damage, knockback and other harm. How much applies depends on the server.");
+        super(shama.addon.ShamaAddon.COMBAT, "godmode++", "Makes you effectively unkillable — negates fall damage, knockback and other harm, with a DonutSMP-specific no fall. How much applies depends on the server.");
     }
 
     @EventHandler
@@ -119,7 +133,7 @@ public class Godmode extends Module {
         }
 
         // --- No fall damage (works SP + servers): tell the server we're grounded ---
-        if (noFall.get() && mc.getNetworkHandler() != null && !mc.player.isOnGround()) {
+        if (noFall.get() && !donutNoFall.get() && mc.getNetworkHandler() != null && !mc.player.isOnGround()) {
             // Only bother when actually descending, to avoid spamming.
             if (mc.player.getVelocity().y < -0.2) {
                 mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.Full(
@@ -171,5 +185,85 @@ public class Godmode extends Module {
     public String getInfoString() {
         if (mc.getServer() != null && spHeal.get()) return "invincible";
         return "fall/kb";
+    }
+
+    // ------------------------------------------------------------------ DonutSMP no fall
+
+    @Override
+    public void onActivate() {
+        donut.reset();
+    }
+
+    @EventHandler
+    private void onDonutTick(TickEvent.Pre event) {
+        if (donutNoFall.get()) donut.onTick();
+    }
+
+    @EventHandler
+    private void onDonutSend(PacketEvent.Send event) {
+        if (donutNoFall.get()) donut.onPacketSend(event);
+    }
+
+    /** The old client's DonutSMP no fall. */
+    private static final class DonutNoFall {
+        private static final double TRIGGER_FALL_DISTANCE = 3.0;
+        private static final int GROUND_PACKETS_TO_RESET = 4;
+        private boolean noFall;
+        private double lastFallDistance;
+        private int groundTicks;
+        private boolean sendingReplacement;
+
+        void reset() {
+            this.noFall = false;
+            this.lastFallDistance = 0.0;
+            this.groundTicks = 0;
+        }
+
+        void onTick() {
+            ClientPlayerEntity player = MinecraftClient.getInstance().player;
+            if (player != null) {
+                if (this.noFall) {
+                    player.setOnGround(false);
+                }
+
+                if (this.lastFallDistance > 3.0) {
+                    this.noFall = true;
+                }
+
+                this.lastFallDistance = player.fallDistance;
+            }
+        }
+
+        void onPacketSend(PacketEvent.Send event) {
+            if (!this.sendingReplacement && event.packet instanceof PlayerMoveC2SPacket move) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                ClientPlayerEntity player = mc.player;
+                ClientPlayNetworkHandler connection = mc.getNetworkHandler();
+                if (player != null && connection != null) {
+                    event.cancel();
+                    if (this.noFall && move.isOnGround()) {
+                        this.groundTicks++;
+                    }
+
+                    if (this.groundTicks % 2 == 1) {
+                        player.setPos(player.getX(), player.getY() + 1.0E-8, player.getZ());
+                    }
+
+                    boolean onGround = !this.noFall && player.isOnGround();
+                    this.sendingReplacement = true;
+
+                    try {
+                        connection.sendPacket(new PlayerMoveC2SPacket.Full(player.getX(), player.getY(), player.getZ(), player.getYaw(), player.getPitch(), onGround, false));
+                    } finally {
+                        this.sendingReplacement = false;
+                    }
+
+                    if (this.groundTicks == 4) {
+                        this.noFall = false;
+                        this.groundTicks = 0;
+                    }
+                }
+            }
+        }
     }
 }
