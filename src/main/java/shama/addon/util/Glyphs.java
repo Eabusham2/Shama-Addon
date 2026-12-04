@@ -952,13 +952,13 @@ public final class Glyphs {
             private float offsetX;
             private float offsetY;
 
-            GlyphShapes.Builder offset(float x, float y) {
+            public GlyphShapes.Builder offset(float x, float y) {
                 this.offsetX = x;
                 this.offsetY = y;
                 return this;
             }
 
-            GlyphShapes.Builder quad(float ax, float ay, float bx, float by, float cx, float cy, float dx, float dy) {
+            public GlyphShapes.Builder quad(float ax, float ay, float bx, float by, float cx, float cy, float dx, float dy) {
                 if (this.size + 8 > this.data.length) {
                     this.data = Arrays.copyOf(this.data, this.data.length * 2);
                 }
@@ -974,7 +974,7 @@ public final class Glyphs {
                 return this;
             }
 
-            GlyphShapes.Builder arc(float cx, float cy, float innerX, float innerY, float outerX, float outerY, float from, float to, int steps) {
+            public GlyphShapes.Builder arc(float cx, float cy, float innerX, float innerY, float outerX, float outerY, float from, float to, int steps) {
                 for (int i = 0; i < steps; i++) {
                     double a0 = from + (double)((to - from) * i) / steps;
                     double a1 = from + (double)((to - from) * (i + 1)) / steps;
@@ -997,7 +997,7 @@ public final class Glyphs {
                 return this;
             }
 
-            GlyphShapes.Builder disk(float cx, float cy, float rx, float ry, int sides) {
+            public GlyphShapes.Builder disk(float cx, float cy, float rx, float ry, int sides) {
                 float[] ring = new float[sides * 2];
 
                 for (int i = 0; i < sides; i++) {
@@ -1014,7 +1014,7 @@ public final class Glyphs {
                 return this;
             }
 
-            GlyphShapes.Builder stroke(float width, float... points) {
+            public GlyphShapes.Builder stroke(float width, float... points) {
                 int n = points.length / 2;
                 if (n < 2) {
                     return this;
@@ -1080,7 +1080,7 @@ public final class Glyphs {
                 }
             }
 
-            float[] build() {
+            public float[] build() {
                 return Arrays.copyOf(this.data, this.size);
             }
         }

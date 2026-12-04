@@ -558,7 +558,7 @@ public final class Donut {
         long maxPrice,
         Predicate<ItemStack> filter
     ) {
-        Product(
+        public Product(
             Item item,
             String id,
             String search,
@@ -708,7 +708,7 @@ public final class Donut {
             return text.toString();
         }
         public record Enchant(String key, String name, int level) {
-            String label() {
+            public String label() {
                 return this.name + (this.level > 1 ? " " + this.level : "");
             }
         }
@@ -716,9 +716,9 @@ public final class Donut {
 
     public static final class Gui {
         private static final int COMMAND_GAP_MS = 200;
-        final MacroWorker worker;
+        public final MacroWorker worker;
 
-        Gui(MacroWorker worker) {
+        public Gui(MacroWorker worker) {
             this.worker = worker;
         }
 
@@ -874,7 +874,7 @@ public final class Donut {
         private final String name;
         private volatile Thread thread;
 
-        MacroWorker(String name) {
+        public MacroWorker(String name) {
             this.name = name;
         }
 
@@ -936,7 +936,7 @@ public final class Donut {
             this.sleep(ticks * 50L);
         }
 
-        <T> T call(Supplier<T> task) {
+        public <T> T call(Supplier<T> task) {
             this.check();
             Thread self = Thread.currentThread();
             CompletableFuture<T> future = MinecraftClient.getInstance().submit(() -> {
@@ -989,7 +989,7 @@ public final class Donut {
             return true;
         }
         public static final class Cancelled extends RuntimeException {
-            Cancelled() {
+            public Cancelled() {
                 super(null, null, false, false);
             }
         }
@@ -1126,7 +1126,7 @@ public final class Donut {
             return g >= 192 && r < 144 && b < 144;
         }
         public record Button(DialogActionButtonData raw, String label, String key, Text component) {
-            boolean green() {
+            public boolean green() {
                 boolean[] found = new boolean[]{false};
                 this.component.visit((style, text) -> {
                     TextColor color = style.getColor();
@@ -1140,7 +1140,7 @@ public final class Donut {
             }
         }
         public record View(Dialog dialog, String title, List<Dialogs.Button> buttons, List<String> body, List<String> textInputs, List<ItemStack> items) {
-            Dialogs.Button find(Predicate<Dialogs.Button> test) {
+            public Dialogs.Button find(Predicate<Dialogs.Button> test) {
                 for (Dialogs.Button button : this.buttons) {
                     if (test.test(button)) {
                         return button;
@@ -1150,7 +1150,7 @@ public final class Donut {
                 return null;
             }
 
-            Dialogs.Button labelled(String... words) {
+            public Dialogs.Button labelled(String... words) {
                 for (String word : words) {
                     String wanted = ServerText.key(word);
                     Dialogs.Button exact = this.find(button -> button.key().equals(wanted));
@@ -1170,11 +1170,11 @@ public final class Donut {
                 return null;
             }
 
-            boolean titled(String text) {
+            public boolean titled(String text) {
                 return this.title.contains(text);
             }
 
-            String describe() {
+            public String describe() {
                 List<String> labels = new ArrayList<>();
 
                 for (Dialogs.Button button : this.buttons) {
@@ -1450,16 +1450,16 @@ public final class Donut {
             BARE;
         }
         private static final class Request {
-            final int key;
-            final Object owner;
-            final String want;
-            final long at;
-            final int expected;
-            int answered;
-            List<String> names;
-            boolean forgotten;
+            public final int key;
+            public final Object owner;
+            public final String want;
+            public final long at;
+            public final int expected;
+            public int answered;
+            public List<String> names;
+            public boolean forgotten;
 
-            Request(int key, Object owner, String want, long at, int expected) {
+            public Request(int key, Object owner, String want, long at, int expected) {
                 this.key = key;
                 this.owner = owner;
                 this.want = want;
@@ -1467,7 +1467,7 @@ public final class Donut {
                 this.expected = expected;
             }
 
-            boolean waiting() {
+            public boolean waiting() {
                 return this.answered < this.expected;
             }
         }
@@ -1886,8 +1886,8 @@ public final class Donut {
     }
 
     public static final class OrdersNav {
-        static final int YOUR_ORDERS_BUTTON = 51;
-        static final int ORDER_SLOTS = 45;
+        public static final int YOUR_ORDERS_BUTTON = 51;
+        public static final int ORDER_SLOTS = 45;
         private static final long OPEN_TIMEOUT_MS = 10000L;
 
         private OrdersNav() {
@@ -1966,7 +1966,7 @@ public final class Donut {
         private final Product product;
         private long nextCheckAt;
 
-        OrderRestock(OrderAhBot bot) {
+        public OrderRestock(OrderAhBot bot) {
             this.bot = bot;
             this.worker = bot.worker;
             this.gui = bot.gui;
@@ -2423,17 +2423,17 @@ public final class Donut {
     public static final class OrderAhBot {
         private static final int MAX_LISTINGS_PER_PASS = 9;
         private static final long RECOVERY_MS = 3000L;
-        final AuctionHouse ah;
-        final MacroWorker worker;
-        final Gui gui;
-        final Product product;
-        final AuctionHouse.Config config;
+        public final AuctionHouse ah;
+        public final MacroWorker worker;
+        public final Gui gui;
+        public final Product product;
+        public final AuctionHouse.Config config;
         private final AuctionHouse.Stock stock;
         private final List<AuctionHouse.Stock> stocks;
         private final OrderRestock restock;
         private final int[] inAh = new int[]{0};
         private boolean warnedFull;
-        volatile long orderedAt;
+        public volatile long orderedAt;
 
         public OrderAhBot(Module module, MacroWorker worker, Product product, AuctionHouse.Config config, String ign) {
             this.ah = new AuctionHouse(module, worker, config, ign);
@@ -2564,10 +2564,10 @@ public final class Donut {
         private static final long OPEN_TIMEOUT_MS = 10000L;
         private static final long NAV_TIMEOUT_MS = 4000L;
         private static final long SELL_TIMEOUT_MS = 15000L;
-        final Module module;
-        final MacroWorker worker;
-        final Gui gui;
-        final AuctionHouse.Config config;
+        public final Module module;
+        public final MacroWorker worker;
+        public final Gui gui;
+        public final AuctionHouse.Config config;
         private final String ign;
         private final String ignKey;
         private volatile long tooManyAt;
@@ -2575,7 +2575,7 @@ public final class Donut {
         private volatile long listedAt;
         private volatile long errorAt;
 
-        AuctionHouse(Module module, MacroWorker worker, AuctionHouse.Config config, String ign) {
+        public AuctionHouse(Module module, MacroWorker worker, AuctionHouse.Config config, String ign) {
             this.module = module;
             this.worker = worker;
             this.gui = new Gui(worker);
@@ -3388,22 +3388,22 @@ public final class Donut {
             FAILED;
         }
         public static final class Problem extends RuntimeException {
-            Problem(String message) {
+            public Problem(String message) {
                 super(message, null, false, false);
             }
         }
         public static final class Stock {
-            final Product product;
-            final boolean fixedPrice;
-            long price = -1L;
-            long lastPriceCheck;
-            int inAh;
-            final AtomicInteger listed = new AtomicInteger();
-            final AtomicInteger sold = new AtomicInteger();
-            final AtomicInteger chatSales = new AtomicInteger();
-            final AtomicLong earned = new AtomicLong();
+            public final Product product;
+            public final boolean fixedPrice;
+            public long price = -1L;
+            public long lastPriceCheck;
+            public int inAh;
+            public final AtomicInteger listed = new AtomicInteger();
+            public final AtomicInteger sold = new AtomicInteger();
+            public final AtomicInteger chatSales = new AtomicInteger();
+            public final AtomicLong earned = new AtomicLong();
 
-            Stock(Product product, boolean fixedPrice) {
+            public Stock(Product product, boolean fixedPrice) {
                 this.product = product;
                 this.fixedPrice = fixedPrice;
                 if (fixedPrice) {
