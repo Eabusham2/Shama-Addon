@@ -28,6 +28,10 @@ import net.minecraft.util.Formatting;
 import net.minecraft.util.math.ColorHelper;
 import net.minecraft.world.World;
 import meteordevelopment.meteorclient.events.render.Render2DEvent;
+import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvent;
+import net.minecraft.sound.SoundEvents;
 
 /** DonutSMP staff helpers: the known staff and how to recognise them, the alarm, which shard (region) they are on, and the ghost head that shows when one is watching you. */
 public final class Staff {
@@ -727,120 +731,41 @@ public final class Staff {
         }
 
         private void play(int note) {
-            // $VF: Couldn't be decompiled
-            // Please report this to the Vineflower issue tracker, at https://github.com/Vineflower/vineflower/issues with a copy of the class file (if you have the rights to distribute it!)
-            // java.lang.RuntimeException: invalid constant type: Lnet/minecraft/client/sound/SoundInstance; with value Beep
-            //   at org.jetbrains.java.decompiler.modules.decompiler.exps.ConstExprent.toJava(ConstExprent.java:356)
-            //   at org.jetbrains.java.decompiler.modules.decompiler.stats.SwitchStatement.toJava(SwitchStatement.java:171)
-            //   at org.jetbrains.java.decompiler.modules.decompiler.ExprProcessor.jmpWrapper(ExprProcessor.java:829)
-            //   at org.jetbrains.java.decompiler.modules.decompiler.stats.SequenceStatement.toJava(SequenceStatement.java:107)
-            //   at org.jetbrains.java.decompiler.modules.decompiler.ExprProcessor.jmpWrapper(ExprProcessor.java:829)
-            //   at org.jetbrains.java.decompiler.modules.decompiler.stats.IfStatement.toJava(IfStatement.java:238)
-            //   at org.jetbrains.java.decompiler.modules.decompiler.stats.RootStatement.toJava(RootStatement.java:36)
-            //   at org.jetbrains.java.decompiler.main.ClassWriter.writeMethod(ClassWriter.java:1306)
-            //
-            // Bytecode:
-            // 000: invokestatic net/minecraft/client/MinecraftClient.getInstance ()Lnet/minecraft/client/MinecraftClient;
-            // 003: invokevirtual net/minecraft/client/MinecraftClient.getSoundManager ()Lnet/minecraft/client/sound/SoundManager;
-            // 006: astore 2
-            // 007: aload 2
-            // 008: ifnonnull 00c
-            // 00b: return
-            // 00c: aload 0
-            // 00d: getfield net/shama/client/util/staff/StaffAlarm.mode Ljava/lang/String;
-            // 010: astore 5
-            // 012: bipush -1
-            // 013: istore 6
-            // 015: aload 5
-            // 017: invokevirtual java/lang/String.hashCode ()I
-            // 01a: lookupswitch 79 3 -1465377359 66 2066510 34 2066723 50
-            // 03c: aload 5
-            // 03e: ldc "Beep"
-            // 040: invokevirtual java/lang/String.equals (Ljava/lang/Object;)Z
-            // 043: ifeq 069
-            // 046: bipush 0
-            // 047: istore 6
-            // 049: goto 069
-            // 04c: aload 5
-            // 04e: ldc "Bell"
-            // 050: invokevirtual java/lang/String.equals (Ljava/lang/Object;)Z
-            // 053: ifeq 069
-            // 056: bipush 1
-            // 057: istore 6
-            // 059: goto 069
-            // 05c: aload 5
-            // 05e: ldc "Guardian"
-            // 060: invokevirtual java/lang/String.equals (Ljava/lang/Object;)Z
-            // 063: ifeq 069
-            // 066: bipush 2
-            // 067: istore 6
-            // 069: iload 6
-            // 06b: tableswitch 62 0 2 25 42 52
-            // 084: getstatic net/minecraft/sound/SoundEvents.BLOCK_NOTE_BLOCK_BIT Lnet/minecraft/registry/entry/RegistryEntry$Reference;
-            // 087: invokevirtual net/minecraft/registry/entry/RegistryEntry$Reference.comp_349 ()Ljava/lang/Object;
-            // 08a: checkcast net/minecraft/sound/SoundEvent
-            // 08d: astore 3
-            // 08e: ldc 1.6
-            // 090: fstore 4
-            // 092: goto 0c1
-            // 095: getstatic net/minecraft/sound/SoundEvents.BLOCK_BELL_USE Lnet/minecraft/sound/SoundEvent;
-            // 098: astore 3
-            // 099: fconst_1
-            // 09a: fstore 4
-            // 09c: goto 0c1
-            // 09f: getstatic net/minecraft/sound/SoundEvents.ENTITY_ELDER_GUARDIAN_CURSE Lnet/minecraft/sound/SoundEvent;
-            // 0a2: astore 3
-            // 0a3: fconst_1
-            // 0a4: fstore 4
-            // 0a6: goto 0c1
-            // 0a9: getstatic net/minecraft/sound/SoundEvents.BLOCK_NOTE_BLOCK_PLING Lnet/minecraft/registry/entry/RegistryEntry$Reference;
-            // 0ac: invokevirtual net/minecraft/registry/entry/RegistryEntry$Reference.comp_349 ()Ljava/lang/Object;
-            // 0af: checkcast net/minecraft/sound/SoundEvent
-            // 0b2: astore 3
-            // 0b3: iload 1
-            // 0b4: bipush 2
-            // 0b5: irem
-            // 0b6: ifne 0be
-            // 0b9: ldc 1.5
-            // 0bb: goto 0bf
-            // 0be: fconst_1
-            // 0bf: fstore 4
-            // 0c1: new net/minecraft/client/sound/PositionedSoundInstance
-            // 0c4: dup
-            // 0c5: aload 3
-            // 0c6: invokevirtual net/minecraft/sound/SoundEvent.id ()Lnet/minecraft/util/Identifier;
-            // 0c9: getstatic net/minecraft/sound/SoundCategory.MASTER Lnet/minecraft/sound/SoundCategory;
-            // 0cc: aload 0
-            // 0cd: getfield net/shama/client/util/staff/StaffAlarm.volume F
-            // 0d0: fload 4
-            // 0d2: invokestatic net/minecraft/client/sound/SoundInstance.createRandom ()Lnet/minecraft/util/math/random/Random;
-            // 0d5: bipush 0
-            // 0d6: bipush 0
-            // 0d7: getstatic net/minecraft/client/sound/SoundInstance$AttenuationType.NONE Lnet/minecraft/client/sound/SoundInstance$AttenuationType;
-            // 0da: dconst_0
-            // 0db: dconst_0
-            // 0dc: dconst_0
-            // 0dd: bipush 1
-            // 0de: invokespecial net/minecraft/client/sound/PositionedSoundInstance.<init> (Lnet/minecraft/util/Identifier;Lnet/minecraft/sound/SoundCategory;FFLnet/minecraft/util/math/random/Random;ZILnet/minecraft/client/sound/SoundInstance$AttenuationType;DDDZ)V
-            // 0e1: astore 5
-            // 0e3: aload 0
-            // 0e4: getfield net/shama/client/util/staff/StaffAlarm.ringing Ljava/util/ArrayDeque;
-            // 0e7: invokevirtual java/util/ArrayDeque.size ()I
-            // 0ea: bipush 8
-            // 0ec: if_icmplt 0f7
-            // 0ef: aload 0
-            // 0f0: getfield net/shama/client/util/staff/StaffAlarm.ringing Ljava/util/ArrayDeque;
-            // 0f3: invokevirtual java/util/ArrayDeque.removeFirst ()Ljava/lang/Object;
-            // 0f6: pop
-            // 0f7: aload 0
-            // 0f8: getfield net/shama/client/util/staff/StaffAlarm.ringing Ljava/util/ArrayDeque;
-            // 0fb: aload 5
-            // 0fd: invokevirtual java/util/ArrayDeque.addLast (Ljava/lang/Object;)V
-            // 100: aload 2
-            // 101: aload 5
-            // 103: invokevirtual net/minecraft/client/sound/SoundManager.play (Lnet/minecraft/client/sound/SoundInstance;)Lnet/minecraft/client/sound/SoundSystem$PlayResult;
-            // 106: pop
-            // 107: return
+            SoundManager sounds = MinecraftClient.getInstance().getSoundManager();
+            if (sounds == null) {
+                return;
+            }
+
+            SoundEvent sound;
+            float pitch;
+            switch (this.mode) {
+                case "Beep" -> {
+                    sound = SoundEvents.BLOCK_NOTE_BLOCK_BIT.comp_349();
+                    pitch = 1.6F;
+                }
+                case "Bell" -> {
+                    sound = SoundEvents.BLOCK_BELL_USE;
+                    pitch = 1.0F;
+                }
+                case "Guardian" -> {
+                    sound = SoundEvents.ENTITY_ELDER_GUARDIAN_CURSE;
+                    pitch = 1.0F;
+                }
+                default -> {
+                    sound = SoundEvents.BLOCK_NOTE_BLOCK_PLING.comp_349();
+                    pitch = note % 2 == 0 ? 1.5F : 1.0F;
+                }
+            }
+
+            PositionedSoundInstance instance = new PositionedSoundInstance(
+                sound.id(), SoundCategory.MASTER, this.volume, pitch, SoundInstance.createRandom(), false, 0, SoundInstance.AttenuationType.NONE, 0.0, 0.0, 0.0, true
+            );
+            if (this.ringing.size() >= 8) {
+                this.ringing.removeFirst();
+            }
+
+            this.ringing.addLast(instance);
+            sounds.play(instance);
         }
 
         private static int interval(String mode) {

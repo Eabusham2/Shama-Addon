@@ -38,6 +38,7 @@ public class CameraTweaks extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
     private final Setting<Boolean> customFov = sg.add(new BoolSetting.Builder().name("custom-fov").description("Force a specific FOV while active.").defaultValue(true).build());
     private final Setting<Integer> fov = sg.add(new IntSetting.Builder().name("fov").description("The field-of-view value to force.").defaultValue(90).min(30).max(160).sliderRange(30, 140).visible(customFov::get).build());
+    private final Setting<Boolean> renderFov = sg.add(new BoolSetting.Builder().name("render-time-fov").description("The old client's custom FOV: apply the FOV while the game draws instead of changing your FOV option, so values past 110 work, your option is never touched, chunks re-cull for the new view and screen overlays keep their size.").defaultValue(false).visible(customFov::get).onChanged(v -> scheduleTerrainUpdate()).build());
     private final Setting<Boolean> noBob = sg.add(new BoolSetting.Builder().name("no-view-bob").description("Disable view bobbing.").defaultValue(false).build());
 
     private final SettingGroup sgBlur = settings.createGroup("Motion blur");
@@ -95,6 +96,11 @@ public class CameraTweaks extends Module {
     @Override
     public void onDeactivate() {
         active = null;
+        screenEffectScale = 1.0F;
+        if (culledFov != Integer.MIN_VALUE) {
+            culledFov = Integer.MIN_VALUE;
+            scheduleTerrainUpdate();
+        }
         if (RenderSystem.isOnRenderThread()) {
             MotionBlurPass.release();
             ColorGradingPass.release();
@@ -116,7 +122,11 @@ public class CameraTweaks extends Module {
     @EventHandler
     private void onTick(TickEvent.Pre event) {
         if (mc.options == null) return;
-        if (customFov.get()) mc.options.getFov().setValue(fov.get());
+        if (customFov.get() && !renderFov.get()) mc.options.getFov().setValue(fov.get());
+        if (customFov.get() && renderFov.get() && fov.get() != culledFov) {
+            culledFov = fov.get();
+            scheduleTerrainUpdate();
+        }
         if (noBob.get()) mc.options.getBobView().setValue(false);
     }
 
@@ -348,6 +358,38 @@ public class CameraTweaks extends Module {
 
             configSlice = null;
             configData = null;
+        }
+    }
+
+    // ------------------------------------------------------------------ render-time FOV (the old client's custom FOV)
+
+    private static float screenEffectScale = 1.0F;
+    private int culledFov = Integer.MIN_VALUE;
+
+    /** Called by the FOV mixin: the FOV to draw with, or the game's own when render-time FOV is off. */
+    public static float renderFov(float original) {
+        CameraTweaks module = active;
+        return module != null && module.customFov.get() && module.renderFov.get() ? module.fov.get() : original;
+    }
+
+    public static void hudFovApplied(float vanilla, float applied) {
+        screenEffectScale = vanilla == applied ? 1.0F : (float)(Math.tan(Math.toRadians(applied) * 0.5) / Math.tan(Math.toRadians(vanilla) * 0.5));
+    }
+
+    public static float screenEffectScale() {
+        return screenEffectScale;
+    }
+
+    private static void scheduleTerrainUpdate() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc != null) {
+            if (!mc.isOnThread()) {
+                mc.execute(CameraTweaks::scheduleTerrainUpdate);
+            } else {
+                if (mc.world != null && mc.worldRenderer != null) {
+                    mc.worldRenderer.scheduleTerrainUpdate();
+                }
+            }
         }
     }
 }

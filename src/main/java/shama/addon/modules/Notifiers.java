@@ -11,6 +11,13 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.orbit.EventHandler;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.world.LevelLoadingScreen;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.text.Text;
+import shama.addon.detect.HiddenPlayers.ChallengeToast;
 
 /**
  * Notifiers++ — merged RainNoti + low-durability alert + low health warning. Chats when rain starts/stops and when a held
@@ -19,6 +26,8 @@ import meteordevelopment.orbit.EventHandler;
 public class Notifiers extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
     private final Setting<Boolean> rain = sg.add(new BoolSetting.Builder().name("rain").description("Notify when it starts raining.").defaultValue(true).build());
+    private final Setting<Boolean> rainToast = sg.add(new BoolSetting.Builder().name("rain-toast").description("The old client's weather notifier: also show an advancement-style toast when it starts raining, once the weather has held for a second.").defaultValue(false).build());
+    private final Setting<Boolean> rainToastSound = sg.add(new BoolSetting.Builder().name("rain-toast-sound").description("Play the challenge sound with the rain toast.").defaultValue(true).visible(rainToast::get).build());
     private final Setting<Boolean> durability = sg.add(new BoolSetting.Builder().name("low-durability").description("Warn when a tool is nearly broken.").defaultValue(true).build());
     private final Setting<Integer> durabilityThreshold = sg.add(new IntSetting.Builder().name("durability-threshold").description("Warn once durability drops below this.").defaultValue(20).range(1, 200).sliderRange(5, 100).visible(durability::get).build());
 
@@ -183,6 +192,47 @@ public class Notifiers extends Module {
                 shama.addon.util.Chat.warning("[Notify] held item low durability (%d left)", st.getMaxDamage() - st.getDamage());
                 cd = 100;
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ rain toast (the old client's weather notifier)
+
+    private ClientWorld toastLevel;
+    private boolean toastRaining;
+    private int toastChangedTicks;
+
+    @EventHandler
+    private void onRainToastTick(TickEvent.Post event) {
+        if (!rainToast.get()) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        ClientWorld current = mc.world;
+        if (current != this.toastLevel) {
+            this.toastLevel = current;
+            this.toastRaining = false;
+            this.toastChangedTicks = 0;
+        }
+
+        if (current != null && !(mc.currentScreen instanceof LevelLoadingScreen)) {
+            if (current.isRaining() == this.toastRaining) {
+                this.toastChangedTicks = 0;
+            } else if (++this.toastChangedTicks >= 20) {
+                this.toastRaining = !this.toastRaining;
+                this.toastChangedTicks = 0;
+                if (this.toastRaining) {
+                    mc.getToastManager().add(new WeatherToast(this.rainToastSound.get()));
+                }
+            }
+        } else {
+            this.toastChangedTicks = 0;
+        }
+    }
+
+    public static final class WeatherToast extends ChallengeToast {
+        private static final Text TITLE = Text.literal("Weather Changed!");
+        private static final Text MESSAGE = Text.literal("It started raining.");
+
+        WeatherToast(boolean sound) {
+            super(new ItemStack(Items.TRIDENT), TITLE, MESSAGE, sound);
         }
     }
 }

@@ -13,6 +13,8 @@
     "CameraMixin",
     "CameraTweaksGameRendererMixin",
     "ChatHudMixin",
+    "CustomFovGameRendererMixin",
+    "CustomFovOverlayMixin",
     "EntityLookMixin",
     "HandModelHeldItemRendererMixin",
     "HiddenPlayersPacketMixin",
