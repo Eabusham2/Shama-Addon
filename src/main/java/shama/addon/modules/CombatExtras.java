@@ -30,6 +30,13 @@ import shama.addon.mixin.AccessorLocalPlayer;
 import shama.addon.mixin.HandledScreenAccessor;
 import shama.addon.pvp.Pvp.InputControl;
 import shama.addon.pvp.Pvp.MeleeAttacks;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.component.type.PiercingWeaponComponent;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.BlockItem;
+import net.minecraft.item.ItemStack;
+import shama.addon.mixin.AccessorCombatMinecraft;
+import shama.addon.pvp.Pvp.ServerRotation;
 
 /**
  * Combat Extras++ — small combat helpers in one module, each with its own on/off switch.
@@ -67,12 +74,32 @@ public class CombatExtras extends Module {
     private final Setting<Boolean> kbWaterCheck = sgKb.add(new BoolSetting.Builder().name("kb-not-in-water").description("Never delay knockback while you are in water.").defaultValue(false).visible(knockbackDelay::get).build());
     private final Setting<Boolean> kbOnlyFights = sgKb.add(new BoolSetting.Builder().name("kb-only-near-enemies").description("Only delay knockback with an enemy player within 6 blocks.").defaultValue(true).visible(knockbackDelay::get).build());
 
+    public enum WTapMode {
+        W_Tap("W Tap"), S_Tap("S Tap");
+
+        private final String label;
+
+        WTapMode(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
+
+    private final SettingGroup sgFastXp = settings.createGroup("Fast XP");
+    private final Setting<Boolean> fastXp = sgFastXp.add(new BoolSetting.Builder().name("fast-xp").description("Throw experience bottles faster while you hold use with them in hand, by cutting the right-click delay. Unlike auto-exp it only throws while you hold the key.").defaultValue(false).build());
+    private final Setting<Integer> fastXpDelay = sgFastXp.add(new IntSetting.Builder().name("fast-xp-delay").description("Ticks between throws. 0 throws every tick.").defaultValue(0).range(0, 3).sliderRange(0, 3).visible(fastXp::get).build());
+
+    private final SettingGroup sgWTap = settings.createGroup("W tap");
+    private final Setting<Boolean> wTap = sgWTap.add(new BoolSetting.Builder().name("w-tap").description("Right after a sprint hit, let go of forward for a moment so your sprint resets and the next hit knocks back too.").defaultValue(false).onChanged(v -> { if (!v) this.tap.taps = 0; }).build());
+    private final Setting<WTapMode> wTapMode = sgWTap.add(new EnumSetting.Builder<WTapMode>().name("w-tap-mode").description("W Tap lets go of forward; S Tap also presses back for the moment.").defaultValue(WTapMode.W_Tap).visible(wTap::get).build());
+    private final Setting<Integer> wTapHold = sgWTap.add(new IntSetting.Builder().name("w-tap-hold").description("Ticks to keep forward released.").defaultValue(1).range(1, 3).sliderRange(1, 3).visible(wTap::get).build());
+
     private static volatile CombatExtras active;
     private final FriendGuard guard = new FriendGuard();
     private final JumpReset jump = new JumpReset();
     private final KnockbackDelay kb = new KnockbackDelay();
+    private final WTap tap = new WTap();
 
-    public CombatExtras() { super(shama.addon.ShamaAddon.COMBAT, "combat-extras++", "Small combat helpers: bow-spam, auto-exp, d-tap, friend guard, hover totem, jump reset and knockback delay."); }
+    public CombatExtras() { super(shama.addon.ShamaAddon.COMBAT, "combat-extras++", "Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset and knockback delay."); }
 
     @Override
     public void onActivate() {
@@ -85,6 +112,7 @@ public class CombatExtras extends Module {
     @Override
     public void onDeactivate() {
         active = null;
+        tap.taps = 0;
         jump.pending = false;
         mc.execute(() -> kb.applyDue(true));
     }
@@ -347,5 +375,118 @@ public class CombatExtras extends Module {
     }
 
     private record Held(Packet<?> packet, long due) {
+    }
+
+    // ------------------------------------------------------------------ fast xp and w tap
+
+    @EventHandler(priority = meteordevelopment.orbit.EventPriority.LOWEST)
+    private void onFastXpTick(TickEvent.Pre event) {
+        if (fastXp.get()) FastXp.onTick(fastXpDelay.get());
+    }
+
+    @EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGH)
+    private void onWTapTick(TickEvent.Pre event) {
+        if (wTap.get()) tap.onTick();
+    }
+
+    /** Called by the interaction mixin just before an attack packet goes out. */
+    public static void wTapBeforeAttack(PlayerEntity player, Entity target) {
+        CombatExtras m = active;
+        if (m != null && m.wTap.get()) m.tap.beforeAttack(player, target);
+    }
+
+    /** Called by the interaction mixin once an attack has gone out. */
+    public static void wTapAfterAttack() {
+        CombatExtras m = active;
+        if (m != null && m.wTap.get()) m.tap.afterAttack();
+    }
+
+    /** Called by the interaction mixin once a spear stab has gone out. */
+    public static void wTapAfterStab() {
+        CombatExtras m = active;
+        if (m != null && m.wTap.get()) m.tap.afterStab();
+    }
+
+    /** The old client's FastXP: cuts the right-click delay while you hold use with experience bottles. */
+    private static final class FastXp {
+        static void onTick(int delay) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            ClientPlayerEntity player = mc.player;
+            if (player != null && mc.currentScreen == null && mc.options.useKey.isPressed()) {
+                if (!player.isUsingItem() && holdsXp(player)) {
+                    AccessorCombatMinecraft access = (AccessorCombatMinecraft)mc;
+                    int wait = access.shama$rightClickDelay();
+                    if (!ServerRotation.pending() && !MeleeAttacks.actedThisTick(player)) {
+                        if (wait > delay + 1) {
+                            access.shama$setRightClickDelay(delay + 1);
+                        }
+                    } else {
+                        access.shama$setRightClickDelay(Math.max(wait, 2));
+                        KeyBinding use = mc.options.useKey;
+
+                        while (use.wasPressed()) {
+                        }
+                    }
+                }
+            }
+        }
+
+        private static boolean holdsXp(ClientPlayerEntity player) {
+            ItemStack main = player.getMainHandStack();
+            return main.isOf(Items.EXPERIENCE_BOTTLE) || player.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE) && !(main.getItem() instanceof BlockItem);
+        }
+    }
+
+    /** The old client's W tap: resets your sprint right after a sprint hit so the next hit knocks back too. */
+    private final class WTap {
+        private boolean sprintHit;
+        private int taps;
+        private int tapTick;
+
+        void beforeAttack(PlayerEntity player, Entity target) {
+            ClientPlayerEntity self = MinecraftClient.getInstance().player;
+            this.sprintHit = player == self
+                && self.isSprinting()
+                && MeleeAttacks.charge(self) > 0.9F
+                && target instanceof LivingEntity
+                && self.input.playerInput.comp_3159();
+        }
+
+        void afterAttack() {
+            if (this.sprintHit) {
+                this.start(MinecraftClient.getInstance().player);
+            }
+        }
+
+        void afterStab() {
+            ClientPlayerEntity player = MinecraftClient.getInstance().player;
+            if (player.isSprinting() && player.input.playerInput.comp_3159()) {
+                if (MeleeAttacks.stabTarget(player, entity -> PiercingWeaponComponent.canHit(player, entity)) != null) {
+                    this.start(player);
+                }
+            }
+        }
+
+        void onTick() {
+            ClientPlayerEntity player = MinecraftClient.getInstance().player;
+            if (player == null) {
+                this.taps = 0;
+            } else {
+                if (this.taps > 0 && player.age != this.tapTick) {
+                    this.apply();
+                }
+            }
+        }
+
+        private void start(ClientPlayerEntity player) {
+            this.taps = wTapHold.get();
+            this.tapTick = player.age;
+            this.apply();
+        }
+
+        private void apply() {
+            InputControl.releaseForward(wTapMode.get() == WTapMode.S_Tap);
+            this.taps--;
+        }
     }
 }

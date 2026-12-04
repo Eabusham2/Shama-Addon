@@ -112,6 +112,8 @@ import meteordevelopment.meteorclient.renderer.text.TextRenderer;
 import meteordevelopment.meteorclient.utils.render.NametagUtils;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import org.joml.Vector3d;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
 
 /** Crystal and anchor fight code: placement checks, blast damage, combos, hurt timing, loot protection, the shot overlay, and anchor safety. */
 public final class Crystal {
@@ -1635,6 +1637,110 @@ public final class Crystal {
                         && ray.getSide() == wanted.getSide()
                     ? ray
                     : null;
+            }
+        }
+    }
+
+    public static final class LootLatch {
+        private static final double RANGE_SQR = 100.0;
+        private static final int GRACE_TICKS = 10;
+        private static final long ACTIVE_MS = 250L;
+        private static final Int2IntOpenHashMap DEAD = new Int2IntOpenHashMap();
+        private static ClientPlayerEntity self;
+        private static int selfTick = -1;
+        private static int clock;
+        private static boolean reported;
+        private static boolean latched;
+        private static boolean killed;
+        private static long updatedAt;
+
+        private LootLatch() {
+        }
+
+        public static void update(MinecraftClient mc, ClientPlayerEntity player) {
+            if (player != self || player.age != selfTick) {
+                self = player;
+                selfTick = player.age;
+                KeyBinding use = mc.options.useKey;
+                evaluate(mc.world, player, Crystals.isPhysicallyDown(mc, use), MeleeAttacks.clickPending(use));
+            }
+        }
+
+        public static boolean latched() {
+            return latched;
+        }
+
+        public static boolean killedNow() {
+            return killed;
+        }
+
+        public static boolean active() {
+            return latched && Util.getMeasuringTimeMs() - updatedAt < 250L;
+        }
+
+        private static void evaluate(ClientWorld level, ClientPlayerEntity player, boolean down, boolean newPress) {
+            int now = ++clock;
+            updatedAt = Util.getMeasuringTimeMs();
+            DEAD.int2IntEntrySet()
+                .removeIf(entry -> now - entry.getIntValue() > 10 && !(level.getEntityById(entry.getIntKey()) instanceof PlayerEntity otherx && otherx.isDead()));
+            boolean fresh = reported;
+            reported = false;
+
+            for (PlayerEntity other : level.getPlayers()) {
+                if (other != player && other.isDead() && !DEAD.containsKey(other.getId())) {
+                    DEAD.put(other.getId(), now);
+                    if (other.squaredDistanceTo(player) <= 100.0) {
+                        fresh = true;
+                    }
+                }
+            }
+
+            killed = fresh;
+            if (fresh && down) {
+                latched = true;
+            } else if (!down || latched && newPress) {
+                latched = false;
+            }
+        }
+
+        private static void onPacket(Packet<?> applied) {
+            if (applied instanceof EntityStatusS2CPacket packet && packet.getStatus() == 3) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.world != null && mc.player != null) {
+                    if (packet.getEntity(mc.world) instanceof PlayerEntity other && other != mc.player && !DEAD.containsKey(other.getId())) {
+                        DEAD.put(other.getId(), clock);
+                        if (other.squaredDistanceTo(mc.player) <= 100.0) {
+                            reported = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        /** Hands entity-status packets to the client thread at the next tick, where the old client applied them. */
+        public static final class Hook {
+            public static final Hook INSTANCE = new Hook();
+            private final Bridge.Inbox inbox = new Bridge.Inbox();
+
+            private Hook() {
+            }
+
+            @meteordevelopment.orbit.EventHandler
+            private void onReceive(meteordevelopment.meteorclient.events.packets.PacketEvent.Receive event) {
+                if (event.packet instanceof EntityStatusS2CPacket || event.packet instanceof net.minecraft.network.packet.s2c.play.BundleS2CPacket) {
+                    inbox.offer(event.packet);
+                }
+            }
+
+            @meteordevelopment.orbit.EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGHEST)
+            private void onTick(meteordevelopment.meteorclient.events.world.TickEvent.Pre event) {
+                inbox.drain(packet -> {
+                    if (packet instanceof net.minecraft.network.packet.s2c.play.BundleS2CPacket bundle) {
+                        for (Packet<?> inner : bundle.getPackets()) LootLatch.onPacket(inner);
+                    } else {
+                        LootLatch.onPacket(packet);
+                    }
+                });
             }
         }
     }

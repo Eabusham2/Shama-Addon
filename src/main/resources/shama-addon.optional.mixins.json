@@ -12,6 +12,7 @@
     "HandModelHeldItemRendererMixin",
     "HiddenPlayersPacketMixin",
     "MouseScrollMixin",
+    "PvpActionNoteMixin",
     "RenderTickCounterMixin",
     "TranslationGuardAnvilScreenMixin",
     "TranslationGuardClientLanguageMixin",
