@@ -14,6 +14,10 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.world.ClientChunkManager;
+import net.minecraft.util.math.ChunkPos;
+import meteordevelopment.meteorclient.settings.IntSetting;
 
 /**
  * Freecam++ — detached free-flying camera. Position is stepped once per tick and the
@@ -105,6 +109,18 @@ public class Freecam extends Module {
     private final Setting<Boolean> allowPathing = sgExtra.add(new BoolSetting.Builder()
         .name("allow-pathing").description("Don't lock movement keys, so Baritone / the player can still path while the camera flies free.").defaultValue(false).build());
 
+    private final SettingGroup sgChunks = settings.createGroup("Follow chunks");
+    private final Setting<Boolean> followChunks = sgChunks.add(new BoolSetting.Builder()
+        .name("follow-chunks").description("The old client's freecam chunk follow: move the client's chunk centre with the camera and widen the load distance as you fly out, so terrain keeps showing far from your body.").defaultValue(false).build());
+    private final Setting<Integer> chunkDistance = sgChunks.add(new IntSetting.Builder()
+        .name("chunk-distance").description("Chunks to keep around the camera before the centre moves half way toward it.").defaultValue(12).range(2, 32).sliderRange(2, 32).visible(followChunks::get).build());
+
+    // Chunk follow state (from the old client).
+    private ChunkPos chunkFocus;
+    private int chunkRadius = -1;
+    private boolean chunksFollowed;
+    private boolean cullBefore;
+
     // Camera state (read by CameraMixin each frame).
     private Vec3d pos, prevPos;
     private float yaw, pitch;
@@ -134,6 +150,11 @@ public class Freecam extends Module {
 
     @Override
     public void onDeactivate() {
+        if (chunksFollowed) {
+            chunksFollowed = false;
+            mc.chunkCullingEnabled = cullBefore;
+            releaseChunks(mc);
+        }
         if (mc.options != null) {
             // hand every key back in the state it is physically in, so whatever you are holding as the
             // camera closes carries straight on instead of needing to be pressed again
@@ -316,4 +337,67 @@ public class Freecam extends Module {
     public Vec3d getRenderPos(float tickDelta) { return prevPos == null ? pos : prevPos.lerp(pos, tickDelta); }
     public float getFreecamYaw() { return yaw; }
     public float getFreecamPitch() { return pitch; }
+
+    // ------------------------------------------------------------------ follow chunks (the old client's freecam)
+
+    @EventHandler
+    private void onFollowChunks(TickEvent.Post event) {
+        if (!followChunks.get() || !hasPos || pos == null) {
+            if (chunksFollowed) {
+                chunksFollowed = false;
+                mc.chunkCullingEnabled = cullBefore;
+                releaseChunks(mc);
+            }
+            return;
+        }
+        if (!chunksFollowed) {
+            chunksFollowed = true;
+            chunkFocus = null;
+            chunkRadius = -1;
+            cullBefore = mc.chunkCullingEnabled;
+            mc.chunkCullingEnabled = false;
+        }
+        followChunks(mc);
+    }
+
+    private void followChunks(MinecraftClient mc) {
+        if (mc.world != null && mc.player != null) {
+            ClientChunkManager cache = mc.world.getChunkManager();
+            ChunkPos camera = new ChunkPos(MathHelper.floor(this.pos.x) >> 4, MathHelper.floor(this.pos.z) >> 4);
+            ChunkPos feet = mc.player.getChunkPos();
+            int span = Math.max(Math.abs(camera.x - feet.x), Math.abs(camera.z - feet.z));
+            int preference = MathHelper.clamp(this.chunkDistance.get(), 2, 32);
+            ChunkPos next = span > preference ? new ChunkPos(feet.x + (camera.x - feet.x) / 2, feet.z + (camera.z - feet.z) / 2) : camera;
+            int needed = MathHelper.clamp(Math.max(preference, span / 2 + 3), 2, 32);
+            if (needed != this.chunkRadius) {
+                cache.updateLoadDistance(needed);
+                this.chunkRadius = needed;
+            }
+
+            if (this.chunkFocus == null || next.x != this.chunkFocus.x || next.z != this.chunkFocus.z) {
+                cache.setChunkMapCenter(next.x, next.z);
+                this.chunkFocus = next;
+                if (mc.worldRenderer != null) {
+                    mc.worldRenderer.scheduleTerrainUpdate();
+                }
+            }
+        }
+    }
+
+    private void releaseChunks(MinecraftClient mc) {
+        this.chunkFocus = null;
+        this.chunkRadius = -1;
+        if (mc.world != null) {
+            ClientChunkManager cache = mc.world.getChunkManager();
+            if (mc.player != null) {
+                ChunkPos feet = mc.player.getChunkPos();
+                cache.setChunkMapCenter(feet.x, feet.z);
+            }
+
+            cache.updateLoadDistance(mc.options.getClampedViewDistance());
+            if (mc.worldRenderer != null) {
+                mc.worldRenderer.scheduleTerrainUpdate();
+            }
+        }
+    }
 }

@@ -5,6 +5,11 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
   "client": [
+    "BoatNoclipCollideMixin",
+    "BoatNoclipEntityMoveMixin",
+    "BoatNoclipOverlayMixin",
+    "BoatNoclipPaddleMixin",
+    "BoatNoclipSetbackMixin",
     "CameraMixin",
     "CameraTweaksGameRendererMixin",
     "ChatHudMixin",
