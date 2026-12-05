@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <b>103 modules for Meteor Client</b>, built around finding what other people have hidden —<br>
+  <b>104 modules for Meteor Client</b>, built around finding what other people have hidden —<br>
   bases, stashes, farms and players — with a full set of combat, movement and utility modules alongside.
 </p>
 
@@ -42,11 +42,11 @@ published unless the build passes, so a broken commit cannot become a download.
 | [Combat](#combat) | 15 | Crystals, bows, auras and self-defence. |
 | [Movement](#movement) | 15 | Flight, elytra, freecam, Baritone travel, following a teammate and movement helpers. |
 | [Player](#player) | 18 | Mining, inventory and interaction with the world. |
-| [Misc](#misc) | 20 | Rendering, chat, HUD, timing and utilities. |
-| **Total** | **103** | |
+| [Misc](#misc) | 21 | Rendering, chat, HUD, timing and utilities. |
+| **Total** | **104** | |
 
 Every module has settings, and every setting explains itself when you hover over it in-game.
-➡ **[MODULES.md](MODULES.md)** is the full write-up: all 103 modules, every setting, its
+➡ **[MODULES.md](MODULES.md)** is the full write-up: all 104 modules, every setting, its
 default, and every mode.
 
 ### What "(risky)" means
@@ -85,7 +85,7 @@ what the server already sent you.
 - **base-detector++** — Flags chunks emitting heavy particle activity (working bases).
 - **block-entity-debug++** — Finds chests, hoppers, spawners and other containers below a set height — a stash finder.
 - **break-indicators++** — Boxes blocks being broken, shrinking with progress.
-- **chunk-finder++** — Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity).
+- **chunk-finder++** — Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity). Also has the old client's chunk scanner (marks patched shafts and out-of-place stacks, and with the world seed rebuilds what each chunk should look like and marks what differs), alongside or instead of its own methods.
 - **chunk-loader++** — Keeps the server sending you chunks instead of letting them settle. Safe methods ask politely; the risky ones claim a position you aren't at and load far more ground.
 - **deep-activity++** — Everything block-update based, each its own tick: hidden chunk activity below a Y line, raw update positions anywhere, and mining-rate / tunnel alerts.
 - **find-log++** — Collects every find from every detection module into one list with coordinates, sorted by distance or by when it happened.
@@ -98,7 +98,7 @@ what the server already sent you.
 - **logout-spots++** — Marks where other players log out.
 - **ocean-monument-finder++** — Detects nearby ocean monuments by spotting guardian entities (their only habitat).
 - **ore-sim++** — Predicts where ores are from the world seed, accurate to vanilla generation. Enter a seed or let it detect one.
-- **ore-spotter++** — X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as you move.
+- **ore-spotter++** — X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as you move. Also has the old client's netherite finder: in the Nether it boxes the chunk sections where the chunk data shows hidden ancient debris, with tracers, and can probe them block by block (risky).
 - **particle-esp++** — Highlights particles spawning underground while you're above ground (someone is down there).
 - **player-detector++** — Popup / sound / chat when another player renders near you, plus detection actions: switch modules, panic pay, a Discord webhook or a disconnect the moment anyone appears in your world.
 - **rare-finder++** — Highlights genuinely rare things — on the ground, in item frames, or placed as blocks — and can beam them so you spot them from far off.
@@ -109,9 +109,9 @@ what the server already sent you.
 - **sound-detector++** — Marks where sounds come from — chests, furnaces, pistons, villagers, players, totems, mining and whatever else you pick — with a box and a full-height column, so bases and hidden players give themselves away. You choose the blocks, entities and items to listen for; range is in chunks (4 by default), at every height.
 - **spawn-cluster-finder++** — Boxes chunks with unusually dense live hostile-mob counts.
 - **spawner-finder++** — Highlights mob and trial spawners through terrain, at any height.
-- **staff-detector++** — Alerts (popup/chat/sound) when likely staff go online or offline, a DonutSMP staff list panel with an alarm, and a chat line with a watch link when DonutSMP staff go live on YouTube or TikTok.
+- **staff-detector++** — Alerts (popup/chat/sound) when likely staff go online or offline, a DonutSMP staff list panel with an alarm, and a chat line with a watch link when DonutSMP staff go live on YouTube or TikTok. Also has the media base finder: after /rtp it tells you which DonutSMP media are on the goliath you land on.
 - **stronghold-finder++** — Works out where the stronghold is from two ender eye throws and marks the spot.
-- **sus-chunk-finder++** — Finds chunks where plants and blocks have overgrown far past natural amounts — a sign someone has been living or AFKing nearby keeping the area loaded. Not a farm finder.
+- **sus-chunk-finder++** — Finds chunks where plants and blocks have overgrown far past natural amounts — a sign someone has been living or AFKing nearby keeping the area loaded. Not a farm finder. Also runs the old client's sus chunk finder and better sus chunk, alongside its own finder or instead of it.
 - **tunnel-finder++** — Finds long straight tunnels players have dug, including ones far underground you'd never stumble across.
 - **voice-chat-sniffer++** — Highlights the chunk of a deep voice-chat transmitter (passive, no audio).
 
@@ -124,12 +124,12 @@ what the server already sent you.
 <details>
 <summary><b>15 modules</b> — click to expand</summary>
 
-- **attribute-swap++** — Swaps slots on attack to refresh weapon attributes/cooldown, and spear swap: a key that switches to your spear for a lunge or a reach poke and then back.
+- **attribute-swap++** — Swaps slots on attack to refresh weapon attributes/cooldown, and spear swap: a key that switches to your spear for a lunge or a reach poke and then back. Also a shield breaker (swaps to an axe for hits into a raised shield; the PvP bots use it too) and a mace swap with a smash assist.
 - **auto-city++** — Breaks the block beside a target in a hole to expose them. The Precise engine mines it with server-side rotations and checks the server saw each step.
 - **auto-log++** — Auto-disconnect at low health or when a player approaches.
 - **bombaura++** — Auto anchor/bed aura (place, charge, detonate on nearby enemies). The Precise engine guards the blast with glowstone and keeps off a killed player's loot.
 - **bow-aimbot++** — Auto-aims your bow at the nearest target while drawing.
-- **combat-extras++** — Small combat helpers, each with its own switch: bow-spam, auto-exp, fast XP (throws XP bottles faster while you hold use) and d-tap; W-tap (resets your sprint after a sprint hit); friend guard (holds back any hit or spear stab on a friend); hover totem (with a container open, the totem under your cursor goes to your offhand); jump reset (jumps the tick knockback lands); and knockback delay (risky; takes some hits' knockback a random moment late).
+- **combat-extras++** — Small combat helpers, each with its own switch: bow-spam, auto-exp, fast XP (throws XP bottles faster while you hold use) and d-tap; W-tap (resets your sprint after a sprint hit); friend guard (holds back any hit or spear stab on a friend); hover totem (with a container open, the totem under your cursor goes to your offhand); jump reset (jumps the tick knockback lands); and knockback delay (risky; takes some hits' knockback a random moment late). Also a triggerbot: hits the enemy under your crosshair once your swing is charged.
 - **combat-macros++** — Anchor / wind-pearl combo macros on a keybind, plus a right-click anchor macro, a right-click crystal macro and a key that throws a pearl or a wind charge and swaps back.
 - **crystal-aura++** — Places and blows end crystals for you. Also carries the helpers: crystals you hit vanish on your client straight away so you can chain into the next one, and the best spot to place is highlighted. Turn place and break off to use it as helpers only. The Precise engine scores every placement by damage and waits for the server to confirm each crystal.
 - **crystal-optim++** — Makes crystals you hit vanish on your client straight away so you can chain into the next one, and highlights the best spot to place. Smart removal removes only the crystal your hit really breaks and puts it back if the server keeps it.
@@ -157,7 +157,7 @@ what the server already sent you.
 - **freecam++** — Smooth free-flying detached camera with pathing / rotate / sneak options, and follow chunks, which moves the client's chunk centre with the camera so terrain keeps showing far from your body.
 - **jumps++** — High / long / air / auto jump in one module, and no jump delay.
 - **mirror++** — Copies another player's movement so a teammate can take you somewhere while you're away: walks the path they walked, jumps, sneaks, looks and flies with them, opening your elytra, firing a rocket and throwing a pearl only where they did, and gets on and off boats, minecarts, horses, camels, pigs, striders and happy ghasts when they do — in their seat if there's a free one, otherwise a free one nearby or your own boat or minecart, picked back up if they pick up theirs. `.mirror <player>` stays with them; `.shadow <player> [seconds]` follows the same path a set time behind; Baritone walks you back to them when you fall too far behind, without breaking or placing anything. Press a movement key to take over; `.mirror stop` ends it.
-- **movement-extras++** — GUI-move / entity-control / slippy / reverse-step in one module, plus air stuck (risky; freezes you in place, even mid-air, on a key of your choice) and anti trap (removes the armor stands and chest minecarts used to box players in).
+- **movement-extras++** — GUI-move / entity-control / slippy / reverse-step in one module, plus air stuck (risky; freezes you in place, even mid-air, on a key of your choice) and anti trap (removes the armor stands and chest minecarts used to box players in). Also boat fly and entity speed, each with two engines: the old client's and Meteor's own from before Meteor folded them into its Entity Control.
 - **noclip++** — Lets you move freely through blocks. Works where the server doesn't correct your position (own worlds and lenient servers). Boat noclip (risky) flies the boat you ride through blocks on servers, pacing its moves to what the server accepts.
 - **reverse-step++** — Fall down small ledges instantly.
 - **snap-tap++** — When you hold two opposite movement keys at once, the most recently pressed one wins instead of both cancelling out.
@@ -176,18 +176,18 @@ what the server already sent you.
 
 - **auto-sign++** — Copies your first sign's text onto every sign after.
 - **autoer++** — Auto-tool + auto-mount (and more) in one module, with a legit auto tool that only switches hotbar slots like a player and knows DonutSMP shard pickaxes and drills.
-- **chunk-reloader++** — Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload.
-- **home-utils++** — Save/goto named coordinate homes; optional auto-walk.
+- **chunk-reloader++** — Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload, or relogs once each time you go below a height in the overworld.
+- **home-utils++** — Save/goto named coordinate homes; optional auto-walk, and a coord snapper key that copies the coordinates you look at (or stand on) and can post them to a Discord webhook.
 - **instant-mine++** — Break blocks far faster, with several methods to choose from (speed multiplier, packets, abort, sequenced, or an area nuker). Strength depends on the server.
 - **invisibility++** — Turns you invisible to other players and mobs. How complete the invisibility is depends on the server.
-- **miner++** — Mines for you — vein mining, fast packet mining, or a wide excavator, all in one module.
+- **miner++** — Mines for you — vein mining, fast packet mining, or a wide excavator, all in one module. Also anti ghost block (broken blocks wait for the server's answer) and an area miner that clears everything between two corners, walking and turning by hand.
 - **nbt-adder++** — Copy item NBT by middle-click and apply custom NBT/components to held items (creative). Java component-system equivalent of Horion's NBT editor.
 - **no-break-delay++** — Removes the cooldown between breaking blocks. Mine continuously with no pause.
 - **no-cooldown++** — Removes the attack-swing delay and item cooldowns (like ender pearls) so you can act back-to-back. Strength depends on the server.
 - **portal-inv++** — Access your inventory during portal transit loading.
 - **reach++** — Extends attack range with selectable targeting. Rejected by strict server anti-cheats.
 - **render-method++** — Forces chunks to reload so terrain the server sent but your client never drew shows up.
-- **schematic-builder++** — Builds a litematica schematic through the ordinary placement path — real rotations eased into rather than snapped to, real faces, scaffolding instead of blocks floating on nothing, and a pace that wanders and tires. Can let Baritone do the walking while every block still goes down by hand.
+- **schematic-builder++** — Builds a litematica schematic through the ordinary placement path — real rotations eased into rather than snapped to, real faces, scaffolding instead of blocks floating on nothing, and a pace that wanders and tires. Can let Baritone do the walking while every block still goes down by hand. Its engine setting also runs the old client's schematic builder (builds the active Litematica placement layer by layer, buying blocks on the auction house) or its easy place printer; both need Litematica.
 - **swing-speed++** — Controls how fast your arm swings — a set speed, a fixed duration, or auto-timed to whatever you're doing (mining a block, attacking, or using any item like fireworks). It can also show your 3D arm holding the item, turn your sword into a CS-style knife (butterfly, karambit or katana) with inspect animations on a key, and swap the swing for a slash, chop, hook, spin, double tap or push.
 - **timer++** — Speeds up or slows down your game clock, with several styles and fine control.
 - **world-extras++** — Flamethrower / liquid-fill world helpers.
@@ -200,22 +200,23 @@ what the server already sent you.
 *Rendering, chat, HUD, timing and utilities.*
 
 <details>
-<summary><b>20 modules</b> — click to expand</summary>
+<summary><b>21 modules</b> — click to expand</summary>
 
 - **anti-afk++** — Periodic actions to prevent AFK kicks.
 - **bang++** — Hover behind or in front of a player and swing to touch them. Normal mode locks on; Legit mode walks there first with Baritone.
+- **block-overlay++** — A smooth, animated outline and fill on the block you look at, in place of the vanilla outline: glides between blocks, fills as you mine, flows through colours.
 - **book-bot++** — Writes the held writable book with your text.
 - **bypass++** — Small client-side tweaks that make other modules look more legitimate to anti-cheats: smoothed and slightly noisy rotations, delays in command macros varied so they don't run like clockwork, and a translation guard — when a server makes your client fill in a sign or anvil name to fish for mod translation keys, Meteor's and Shama's own keys come back untranslated.
 - **camera-tweaks++** — Custom FOV and view-bob overrides (the FOV can be applied while drawing, so it goes past 110 without touching your option), motion blur when you turn, and colour grading (vibrance, contrast, brightness, warmth and a vignette).
-- **chat-extras++** — Chat spam + proximity message-aura.
-- **fake-visuals++** — Client-side fakes for screenshots — a pay receipt that never sends, a sidebar of your own invention, or your own name and stats on the server's real sidebar and tab list.
+- **chat-extras++** — Chat spam + proximity message-aura, and a tp macro that sends /tpa or /tpahere to one player on a timer.
+- **fake-visuals++** — Client-side fakes for screenshots — a pay receipt that never sends, a sidebar of your own invention, or your own name and stats on the server's real sidebar and tab list. Also skin change: wear any player's skin on your own screen, on yourself (first-person arm too) or on everyone else.
 - **force-commands++** — Give yourself operator permissions so all commands work even with cheats off. Works where you have that authority (your own worlds and servers that allow it).
-- **hide-chat++** — Hides chat & history but still lets you type.
+- **hide-chat++** — Hides chat & history but still lets you type, or hides your items on screen for streams (hotbar, inventory, armour model, held-item name), or both.
 - **hostile-esp++** — ESP for hostile mobs with an optional tracer.
 - **item-highlight++** — Highlights dropped items on the ground.
 - **lag-detector++** — Finds places the server is struggling — a farm, a stash full of hoppers, or anything else eating server time. Watches server tick rate, your own framerate, and how bad the worst frames get.
 - **notifiers++** — Rain + low-durability chat alerts, an advancement-style rain toast, and a low health warning: the screen edges glow in time with a heartbeat that speeds up as your health drops.
-- **order-ah-trader++** — DonutSMP: sells an item on the auction house, undercuts other sellers, relists when beaten, collects sales and restocks itself through /order buy orders. Five product slots.
+- **order-ah-trader++** — DonutSMP: sells an item on the auction house, undercuts other sellers, relists when beaten, collects sales and restocks itself through /order buy orders. Five product slots. Can run auto sell (keeps /sell going) or order dropper instead.
 - **packet-logger++** — Lists the network packets going past in chat — a debug tool for seeing what the server is actually sending.
 - **performance++** — Keeps Shama's background scanners inside a small time budget each tick so they don't drop frames, with an FPS readout. Turn it off to compare.
 - **ping-spoofer++** — Raises your measured ping by delaying KeepAlive packets, or delays all packets for fake lag. Combat fake lag (risky) holds only your movement packets while you walk at a player you aim at.
@@ -253,7 +254,7 @@ Settings in GUI persist.
 
 For searching the page with a single find:
 
-`active-chunk-detector++, anomaly-scan++, anti-anti-esp++, base-detector++, block-entity-debug++, break-indicators++, chunk-finder++, chunk-loader++, deep-activity++, find-log++, geode-finder++, hidden-player-detect++, hole-finder++, hopper-debug++, light-debug++, loaded-region-finder++, logout-spots++, ocean-monument-finder++, ore-sim++, ore-spotter++, particle-esp++, player-detector++, rare-finder++, region-map++, rtp-finder++, search-map++, signal-scanner++, sound-detector++, spawn-cluster-finder++, spawner-finder++, staff-detector++, stronghold-finder++, sus-chunk-finder++, tunnel-finder++, voice-chat-sniffer++, attribute-swap++, auto-city++, auto-log++, bombaura++, bow-aimbot++, combat-extras++, combat-macros++, crystal-aura++, crystal-optim++, fast-bow++, godmode++, hit-particles++, pvp-bot++, self-defense++, wallbang++, auto-wasp++, click-tp++, elytra-fly++, fast-climb++, flight++, freecam++, jumps++, mirror++, movement-extras++, noclip++, reverse-step++, snap-tap++, speed++, travel++, trident-boost++, auto-sign++, autoer++, chunk-reloader++, home-utils++, instant-mine++, invisibility++, miner++, nbt-adder++, no-break-delay++, no-cooldown++, portal-inv++, reach++, render-method++, schematic-builder++, swing-speed++, timer++, world-extras++, y-level-spoof++, anti-afk++, bang++, book-bot++, bypass++, camera-tweaks++, chat-extras++, fake-visuals++, force-commands++, hide-chat++, hostile-esp++, item-highlight++, lag-detector++, notifiers++, order-ah-trader++, packet-logger++, performance++, ping-spoofer++, swarm++, time-changer++, trail++`
+`active-chunk-detector++, anomaly-scan++, anti-anti-esp++, base-detector++, block-entity-debug++, break-indicators++, chunk-finder++, chunk-loader++, deep-activity++, find-log++, geode-finder++, hidden-player-detect++, hole-finder++, hopper-debug++, light-debug++, loaded-region-finder++, logout-spots++, ocean-monument-finder++, ore-sim++, ore-spotter++, particle-esp++, player-detector++, rare-finder++, region-map++, rtp-finder++, search-map++, signal-scanner++, sound-detector++, spawn-cluster-finder++, spawner-finder++, staff-detector++, stronghold-finder++, sus-chunk-finder++, tunnel-finder++, voice-chat-sniffer++, attribute-swap++, auto-city++, auto-log++, bombaura++, bow-aimbot++, combat-extras++, combat-macros++, crystal-aura++, crystal-optim++, fast-bow++, godmode++, hit-particles++, pvp-bot++, self-defense++, wallbang++, auto-wasp++, click-tp++, elytra-fly++, fast-climb++, flight++, freecam++, jumps++, mirror++, movement-extras++, noclip++, reverse-step++, snap-tap++, speed++, travel++, trident-boost++, auto-sign++, autoer++, chunk-reloader++, home-utils++, instant-mine++, invisibility++, miner++, nbt-adder++, no-break-delay++, no-cooldown++, portal-inv++, reach++, render-method++, schematic-builder++, swing-speed++, timer++, world-extras++, y-level-spoof++, anti-afk++, bang++, block-overlay++, book-bot++, bypass++, camera-tweaks++, chat-extras++, fake-visuals++, force-commands++, hide-chat++, hostile-esp++, item-highlight++, lag-detector++, notifiers++, order-ah-trader++, packet-logger++, performance++, ping-spoofer++, swarm++, time-changer++, trail++`
 
 ---
 

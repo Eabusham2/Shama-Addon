@@ -1,6 +1,6 @@
 # Module reference
 
-Every one of the **103 modules**, what it is for, and what each of its settings does.
+Every one of the **104 modules**, what it is for, and what each of its settings does.
 
 Settings marked *(hidden until enabled)* only appear once the option above them is switched on, so the menu stays short until you need the detail. Anything named **(risky)** fabricates movement, rotation or timing you did not actually perform — those are off by default and can get you rubber-banded or kicked.
 
@@ -337,7 +337,7 @@ Boxes blocks being broken, shrinking with progress.
 
 ### chunk-finder++
 
-Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity).
+Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity), plus the old client's chunk scanner.
 
 **Modes** — All, Fast, Thorough, Custom
 
@@ -443,6 +443,27 @@ Base/stash chunk finder with selectable detection methods (geology, entities, gr
   Instead of only a chunk box, colour each individual anomaly block (deepslate/cobbled/rotated) inside a flagged chunk.
 - `highlight-color` — *default `rgba(255, 255, 0, 160)`, hidden until enabled*  
   The colour used when highlighting the individual suspicious blocks inside a chunk.
+
+**Old client chunk scanner**
+
+- `shama-finder` — *default `true`*  
+  Run this module's own methods, everything in the groups above. Untick it to run only the old client's chunk scanner below.
+- `chunk-scanner` — *default `false`*  
+  Also run the old client's chunk scanner: it marks chunks with signs of player activity, like patched-up shafts and stacked blocks that generation would not leave. With the advanced scanner and the world seed, it rebuilds what each chunk should look like and marks what differs. Runs alongside this module's own methods.
+- `scanner-advanced-scanner` — *default `false`, hidden until enabled*  
+  Rebuild each chunk's natural terrain, ores and decorations from the world seed and mark blocks that differ. Needs the seed.
+- `scanner-seed` — *default `""`, hidden until enabled*  
+  World seed for the advanced scanner.
+- `scanner-stack-height` — *default `2`, hidden until enabled*  
+  How tall a stack of out-of-place blocks has to be before it counts.
+- `scanner-spread-radius` — *default `1`, hidden until enabled*  
+  How many chunks around a find also get marked.
+- `scanner-chunk-color` — *default `rgba(255, 255, 255, 96)`, hidden until enabled*  
+  Colour of marked chunks.
+- `scanner-tracers` — *default `true`, hidden until enabled*  
+  Draw lines to marked areas.
+- `scanner-sound` — *default `true`, hidden until enabled*  
+  Play a sound with the popup when a chunk is marked.
 
 
 ### chunk-loader++
@@ -1148,7 +1169,9 @@ Predicts where ores are from the world seed, accurate to vanilla generation. Ent
 
 ### ore-spotter++
 
-X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as you move.
+X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as you move. Also has the old client's netherite finder.
+
+**Modes** — Dots, Cubes, Pulses
 
 **General**
 
@@ -1182,6 +1205,35 @@ X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as
   Also note each batch of new ore in chat, with where it is.
 - `debris-nether-only` — *default `true`*  
   When ancient debris is the only ore switched on, only run in the Nether. Debris does not generate anywhere else, so outside it there is nothing to find and no reason to spend time scanning.
+
+**Netherite finder**
+
+- `shama-finder` — *default `true`*  
+  Run this module's own ore highlighting, everything in the groups above. Untick it to run only the old client's netherite finder below.
+- `netherite-finder` — *default `false`*  
+  Also run the old client's netherite finder: in the Nether it boxes the chunk sections where the server's chunk data shows ancient debris hidden inside the stone, with tracers to the nearest ones. Runs alongside this module's own ore highlighting.
+- `netherite-color` — *default `rgba(255, 122, 0, 255)`, hidden until enabled*  
+  Colour of nearby sections.
+- `netherite-far-color` — *default `rgba(77, 163, 255, 255)`, hidden until enabled*  
+  Colour of far sections; the boxes fade from the near colour to this one.
+- `netherite-fade-distance` — *default `192`, hidden until enabled*  
+  Distance over which the colour fades from near to far.
+- `netherite-range` — *default `512`, hidden until enabled*  
+  How far away sections are drawn.
+- `netherite-tracers` — *default `true`, hidden until enabled*  
+  Draw tracers to the nearest sections.
+- `netherite-tracer-count` — *default `3`, hidden until enabled*  
+  How many of the nearest sections get a tracer.
+- `netherite-advanced-finder (risky)` — *default `false`, hidden until enabled*  
+  Probe the blocks of each section with block-break packets so the server reveals exactly which ones are ancient debris. Sends a lot of packets and anti-cheats can notice it.
+- `netherite-show-probes` — *default `true`, hidden until enabled*  
+  Show the probes as they go out.
+- `netherite-probe-style` — *default `NfProbeStyle.Dots`, hidden until enabled*  
+  How the probes look.
+- `netherite-missing-from` — *default `60`, hidden until enabled*  
+  Mark a section as missing debris once this much of it has been probed without finding any.
+- `netherite-chat` — *default `false`, hidden until enabled*  
+  Say in chat when new hidden-debris sections are found, with the nearest one's coordinates.
 
 
 ### particle-esp++
@@ -1666,7 +1718,7 @@ Highlights mob and trial spawners through terrain, at any height.
 
 ### staff-detector++
 
-Alerts (popup/chat/sound) when likely staff go online or offline.
+Alerts (popup/chat/sound) when likely staff go online or offline. Also tracks DonutSMP staff and media: staff list, staff live and the media base finder.
 
 **General**
 
@@ -1727,6 +1779,21 @@ Alerts (popup/chat/sound) when likely staff go online or offline.
 - `check-every` — *default `60`, hidden until enabled*  
   How often to check the channels, in seconds.
 
+**Media base finder**
+
+- `media-base-finder` — *default `false`*  
+  Tell you which DonutSMP media (the camera-tagged team) are on the goliath you land on after /rtp, which is where their base most likely is: a chat line, a big on-screen notice with a chime right after an /rtp, and a small list on screen.
+- `media-report-empty` — *default `true`, hidden until enabled*  
+  Also say so when there are no media on the goliath.
+- `media-status-box` — *default `true`, hidden until enabled*  
+  Keep a small list of the media on your goliath on screen.
+- `media-scale` — *default `1`, hidden until enabled*  
+  Size of the on-screen list.
+- `media-box-x` — *default `4`, hidden until enabled*  
+  On-screen list position from the left of the screen.
+- `media-box-y` — *default `240`, hidden until enabled*  
+  On-screen list position from the top of the screen.
+
 
 ### stronghold-finder++
 
@@ -1758,6 +1825,8 @@ Works out where the stronghold is from two ender eye throws and marks the spot.
 Finds chunks where plants and blocks have overgrown far past natural amounts — a sign someone has been living or AFKing nearby keeping the area loaded. Not a farm finder.
 
 **Modes** — All, Growables, Containers, Custom
+
+**Modes** — Classic, ANBS_Scan
 
 **Types**
 
@@ -1924,6 +1993,94 @@ Finds chunks where plants and blocks have overgrown far past natural amounts —
 - `line-color` — *default `rgba(255, 200, 0, 220)`*  
   The colour of the box outline.
 
+**Old client finders**
+
+- `shama-finder` — *default `true`*  
+  Run this module's own finder, everything in the groups above. Untick it to run only the old client finders below.
+- `old-client-finder` — *default `false`*  
+  Also run the old client's sus chunk finder: it flags chunks where kelp, vines, bamboo, cocoa, bee nests or amethyst have grown, reading the server's light data to tell grown geodes from fresh ones, and can mark mined-out geode clusters. Runs alongside this module's own finder.
+- `sus-method` — *default `OsMethod.Classic`, hidden until enabled*  
+  Classic uses the growth signs below; ANBS+ Scan reads amethyst and the server's light data only.
+- `sus-spread-radius` — *default `5`, hidden until enabled*  
+  Simulation distance of the server, in chunks: how far from you plants keep growing. Chunks further out than this can only have grown while a player was near them.
+- `sus-packet-sensitivity` — *default `6`, hidden until enabled*  
+  How many signs a chunk needs before it is flagged.
+- `sus-chunk-color` — *default `rgba(255, 4, 4, 96)`, hidden until enabled*  
+  Colour of flagged chunks.
+- `sus-tracers` — *default `true`, hidden until enabled*  
+  Draw lines to flagged areas.
+- `sus-detect-mined-clusters` — *default `false`, hidden until enabled*  
+  Also mark geodes that have been mined out (budding amethyst left behind with the clusters gone).
+- `sus-mined-color` — *default `rgba(166, 77, 255, 96)`, hidden until enabled*  
+  Colour of mined-out geodes.
+- `sus-growth-kelp` — *default `true`, hidden until enabled*  
+  Count fully grown kelp. Classic method only.
+- `sus-growth-cave-vines` — *default `true`, hidden until enabled*  
+  Count grown cave vines. Classic method only.
+- `sus-growth-vines` — *default `true`, hidden until enabled*  
+  Count grown vines. Classic method only.
+- `sus-growth-bamboo` — *default `true`, hidden until enabled*  
+  Count grown bamboo. Classic method only.
+- `sus-growth-cocoa` — *default `true`, hidden until enabled*  
+  Count ripe cocoa. Classic method only.
+- `sus-growth-bee-nests` — *default `true`, hidden until enabled*  
+  Count bee nests full of honey. Classic method only.
+
+**Better sus chunk**
+
+- `better-sus-chunk` — *default `false`*  
+  Also run the old client's better sus chunk: it works the other way round, marking the chunks where growth is not overdue, so someone has been near them recently. Runs alongside this module's own finder.
+- `better-sim-distance` — *default `4`, hidden until enabled*  
+  Simulation distance of the server, in chunks.
+- `better-chunk-color` — *default `rgba(255, 0, 0, 255)`, hidden until enabled*  
+  Colour of marked chunks.
+- `better-min-flag` — *default `40`, hidden until enabled*  
+  How much evidence a chunk needs before it is marked.
+- `better-hole-filter` — *default `false`, hidden until enabled*  
+  Skip lone marked chunks with no marked chunk within the hole distance.
+- `better-hole-distance` — *default `2`, hidden until enabled*  
+  How far, in chunks, the hole filter looks for a neighbour.
+- `better-custom-evidence` — *default `false`, hidden until enabled*  
+  Pick which kinds of growth count as evidence, instead of all of them.
+- `better-count-kelp` — *default `true`, hidden until enabled*  
+  Count kelp as evidence.
+- `better-count-cave-vines` — *default `true`, hidden until enabled*  
+  Count cave vines as evidence.
+- `better-count-weeping-vines` — *default `true`, hidden until enabled*  
+  Count weeping vines as evidence.
+- `better-count-bamboo` — *default `true`, hidden until enabled*  
+  Count bamboo as evidence.
+- `better-count-sugar-cane` — *default `true`, hidden until enabled*  
+  Count sugar cane as evidence.
+- `better-count-cactus` — *default `true`, hidden until enabled*  
+  Count cactus as evidence.
+- `better-count-cocoa` — *default `true`, hidden until enabled*  
+  Count cocoa as evidence.
+- `better-count-sweet-berries` — *default `true`, hidden until enabled*  
+  Count sweet berries as evidence.
+- `better-count-nether-wart` — *default `true`, hidden until enabled*  
+  Count nether wart as evidence.
+- `better-count-crops` — *default `true`, hidden until enabled*  
+  Count crops as evidence.
+- `better-count-stems` — *default `true`, hidden until enabled*  
+  Count stems as evidence.
+- `better-count-amethyst` — *default `true`, hidden until enabled*  
+  Count amethyst as evidence.
+- `better-count-vines` — *default `true`, hidden until enabled*  
+  Count vines as evidence.
+- `better-count-leaves` — *default `true`, hidden until enabled*  
+  Count leaves as evidence.
+- `better-count-grass-dirt` — *default `true`, hidden until enabled*  
+  Count grass & dirt as evidence.
+- `better-count-propagules` — *default `true`, hidden until enabled*  
+  Count mangrove propagules as evidence.
+- `better-count-eyeblossoms` — *default `true`, hidden until enabled*  
+  Count eyeblossoms as evidence.
+- `better-count-snow` — *default `true`, hidden until enabled*  
+  Count snow as evidence.
+- `better-count-ice` — *default `true`, hidden until enabled*  
+  Count ice as evidence.
+
 
 ### tunnel-finder++
 
@@ -1976,7 +2133,13 @@ Fighting tools. Anything that fabricates movement or timing is marked (risky) an
 
 ### attribute-swap++
 
-Swaps slots on attack to refresh weapon attributes/cooldown, and swaps to a Lunge spear to lunge or poke past sword reach.
+Swaps slots on attack to refresh weapon attributes/cooldown, and swaps to a Lunge spear to lunge or poke past sword reach. Also swaps to an axe for hits into shields and to a mace for smash hits.
+
+**Modes** — Passive, Auto
+
+**Modes** — Damage, Wind_Burst
+
+**Modes** — Direct, Delayed
 
 **General**
 
@@ -1995,6 +2158,36 @@ Swaps slots on attack to refresh weapon attributes/cooldown, and swaps to a Lung
   When you click at an enemy past sword reach but within 4.4 blocks, stab them with a spear instead.
 - `switch-back` — *default `true`, hidden until enabled*  
   Go back to the slot you were holding after the stab.
+
+**Shield breaker**
+
+- `shield-breaker` — *default `false`*  
+  Swap to your best axe for any hit into a raised shield, so the hit disables it. The PvP bots also swing through shields while this is on, since the axe swap happens for them too.
+- `sb-mode` — *default `SbMode.Passive`, hidden until enabled*  
+  Passive only swaps when you or a bot attack a shield; Auto also makes the hit itself when the player under your crosshair is about to block.
+- `sb-switch-back` — *default `true`, hidden until enabled*  
+  Go back to the slot you were holding after the hit.
+
+**Mace**
+
+- `mace` — *default `false`*  
+  Swap to your strongest mace when a hit would be a smash (falling), or to a Breach mace when it out-damages your weapon, with an optional smash assist that hits for you at the right moment.
+- `mace-auto-swap` — *default `true`, hidden until enabled*  
+  Swap to a mace for the hit when it would smash.
+- `mace-pick` — *default `McPick.Damage`, hidden until enabled*  
+  Damage picks the mace that hits hardest; Wind Burst prefers one with Wind Burst so you bounce back up for another smash.
+- `mace-breach-swap` — *default `false`, hidden until enabled*  
+  Also swap to a Breach mace on normal hits when it would do at least 15% more damage through armour.
+- `mace-swap-back` — *default `true`, hidden until enabled*  
+  Go back to the slot you were holding after the hit.
+- `mace-smash-assist` — *default `false`, hidden until enabled*  
+  Hit the player under your crosshair for you while you are falling fast enough to smash.
+- `mace-smash-timing` — *default `McSmashTiming.Delayed`, hidden until enabled*  
+  Direct hits as soon as the smash is ready; Delayed waits a tick when that still lands, for a fuller swing.
+- `mace-min-fall` — *default `3`, hidden until enabled*  
+  How far you have to have fallen, in blocks, before smash assist hits.
+- `mace-mobs` — *default `false`, hidden until enabled*  
+  Let smash assist hit mobs too, not just players.
 
 
 ### auto-city++
@@ -2091,9 +2284,11 @@ Auto-aims your bow at the nearest target while drawing.
 
 ### combat-extras++
 
-Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset and knockback delay.
+Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset, knockback delay and a triggerbot.
 
 **Modes** — W_Tap, S_Tap
+
+**Modes** — Off, Smart, Only
 
 **General**
 
@@ -2159,6 +2354,25 @@ Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, h
   W Tap lets go of forward; S Tap also presses back for the moment.
 - `w-tap-hold` — *default `1`, hidden until enabled*  
   Ticks to keep forward released.
+
+**Triggerbot**
+
+- `triggerbot` — *default `false`*  
+  Hit the enemy under your crosshair once your swing is fully charged, after a short reaction delay, timing crits when it can. You still aim; it only clicks.
+- `tb-reaction` — *default `3`, hidden until enabled*  
+  Ticks to wait after a new target comes under the crosshair before the first hit (a little random spread is added).
+- `tb-crits` — *default `TbCrits.Smart`, hidden until enabled*  
+  Off hits as soon as charged; Smart waits briefly for a crit when you are in the air or jumping; Only hits on crits alone.
+- `tb-hold-attack` — *default `false`, hidden until enabled*  
+  Only hit while you are holding the attack button.
+- `tb-players` — *default `true`, hidden until enabled*  
+  Hit players.
+- `tb-hostiles` — *default `false`, hidden until enabled*  
+  Hit hostile mobs.
+- `tb-invisible` — *default `false`, hidden until enabled*  
+  Hit invisible targets too.
+- `tb-weapons-only` — *default `true`, hidden until enabled*  
+  Only hit while holding a sword, axe, mace or other melee weapon.
 
 
 ### combat-macros++
@@ -2911,7 +3125,9 @@ Copy another player — with them, or a set time behind along their path — wal
 
 ### movement-extras++
 
-GUI-move / entity-control / slippy / reverse-step / air stuck / anti trap in one module.
+GUI-move / entity-control / slippy / reverse-step / air stuck / anti trap / boat fly / entity speed in one module.
+
+**Modes** — Old_Client, Meteor
 
 **General**
 
@@ -2945,6 +3161,38 @@ GUI-move / entity-control / slippy / reverse-step / air stuck / anti trap in one
   Treat armor stands as traps.
 - `chest-minecarts` — *default `true`, hidden until enabled*  
   Treat chest minecarts as traps.
+
+**Boat fly**
+
+- `boat-fly` — *default `false`*  
+  Turn the boat you are riding into a plane: the movement keys steer, jump rises and sprint sinks. How long it holds up depends on the server's anti-cheat.
+- `boat-fly-engine` — *default `VehicleEngine.Old_Client`, hidden until enabled*  
+  Old client is the old client's boat fly: any vehicle you ride, horse jumps cancelled, and an anti fly kick. Meteor is Meteor's own boat fly from before Meteor folded it into its Entity Control: boats only, no anti kick.
+- `boat-fly-speed` — *default `10`, hidden until enabled*  
+  Horizontal speed, blocks a second.
+- `boat-fly-vertical-speed` — *default `6`, hidden until enabled*  
+  How fast jump and sprint move you up and down, blocks a second.
+- `boat-fly-fall-speed` — *default `0`, hidden until enabled*  
+  How fast you sink when you press nothing, blocks a second. Meteor's own default was 0.1.
+- `boat-fly-anti-kick` — *default `true`, hidden until enabled*  
+  Dip the vehicle now and then so the server does not kick you for flying. Old client engine only.
+- `boat-fly-anti-kick-delay` — *default `40`, hidden until enabled*  
+  Ticks between anti fly kick dips.
+- `boat-fly-cancel-server-packets` — *default `false`, hidden until enabled*  
+  Ignore the server's vehicle position corrections while boat fly is on. Can leave you out of step with the server.
+
+**Entity speed**
+
+- `entity-speed` — *default `false`*  
+  Ride faster: sets the horizontal speed of the animal or vehicle you are steering. How much you get away with depends on the server's anti-cheat.
+- `entity-speed-engine` — *default `VehicleEngine.Old_Client`, hidden until enabled*  
+  Old client is the old client's entity speed: any vehicle you steer, boats included. Meteor is Meteor's own entity speed from before Meteor folded it into its Entity Control: living mounts only, and jump and sprint fly a happy ghast up and down.
+- `entity-speed-speed` — *default `10`, hidden until enabled*  
+  Horizontal speed, blocks a second.
+- `entity-speed-only-on-ground` — *default `false`, hidden until enabled*  
+  Only speed up while the mount stands on a block.
+- `entity-speed-in-water` — *default `true`, hidden until enabled*  
+  Also speed up while the mount is in water. Meteor's own default was off.
 
 
 ### noclip++
@@ -3207,10 +3455,14 @@ Auto-tool + auto-mount (and more) in one module.
 
 ### chunk-reloader++
 
-Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload.
+Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload, or relogs when you go below a height.
+
+**Modes** — Command_Sequence, Relog_At_Y
 
 **General**
 
+- `method` — *default `Method.Command_Sequence`*  
+  Command sequence runs the commands below to force a chunk reload. Relog at Y is the old client's auto relog: it stays on and relogs once each time you go below a height in the overworld, so the server sends you the chunks again. The command and timing settings only apply to Command sequence.
 - `auto-disable` — *default `true`*  
   Automatically disable the module after the command sequence completes.
 - `client-reload` — *default `false`*  
@@ -3242,10 +3494,21 @@ Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk rel
 - `loop-cooldown` — *default `40`, hidden until enabled*  
   Extra delay before restarting when looping.
 
+**Relog at Y**
+
+- `relog-y-level` — *default `0`, hidden until enabled*  
+  Relog when you go below this height. You have to have been at least 4 blocks above it for two seconds first, so it fires once per trip down.
+- `relog-delay` — *default `3`, hidden until enabled*  
+  Seconds to wait on the server list before joining back.
+
 
 ### home-utils++
 
-Save/goto named coordinate homes; optional auto-walk.
+Save/goto named coordinate homes; optional auto-walk, and a key that copies the coordinates you look at.
+
+**Modes** — Looked_At, Own_Position
+
+**Modes** — Spaces, Commas, Y, Z"), Tp_Command
 
 **General**
 
@@ -3253,6 +3516,29 @@ Save/goto named coordinate homes; optional auto-walk.
   Name for save/goto/remove.
 - `walk-to-home` — *default `false`*  
   Hold forward toward the current home until you arrive.
+
+**Coord snapper**
+
+- `coord-snapper` — *default `false`*  
+  Copy the coordinates of the block you are looking at, or the one you stand on, to your clipboard with one key, and optionally post them to a Discord webhook.
+- `snap-key` — *default `Keybind.none()`, hidden until enabled*  
+  Key that copies the coordinates.
+- `snap-target` — *default `CsTarget.Looked_At`, hidden until enabled*  
+  Looked At copies the block under your crosshair (works with freecam); Own Position copies where you stand.
+- `snap-range` — *default `256`, hidden until enabled*  
+  How far to look for the block you are aiming at.
+- `snap-stop-at-fluids` — *default `false`, hidden until enabled*  
+  Stop at water and lava instead of looking through them.
+- `snap-format` — *default `CsFormat.Spaces`, hidden until enabled*  
+  How the coordinates are written: X Y Z, X, Y, Z, or a /tp command.
+- `snap-include-dimension` — *default `true`, hidden until enabled*  
+  Add the dimension (Overworld, Nether, End) to what is copied.
+- `snap-confirm` — *default `true`, hidden until enabled*  
+  Say in chat what was copied.
+- `snap-webhook` — *default `false`, hidden until enabled*  
+  Also post the coordinates to a Discord webhook.
+- `snap-webhook-url` — *default `""`, hidden until enabled*  
+  Discord webhook URL to post to.
 
 
 ### instant-mine++
@@ -3289,7 +3575,7 @@ Turns you invisible to other players and mobs. How complete the invisibility is 
 
 ### miner++
 
-Mines for you — vein mining, fast packet mining, or a wide excavator, all in one module.
+Mines for you — vein mining, fast packet mining, or a wide excavator, all in one module, plus anti ghost block and an area miner.
 
 **General**
 
@@ -3305,6 +3591,44 @@ Mines for you — vein mining, fast packet mining, or a wide excavator, all in o
   Vein/excavator search radius.
 - `blocks-per-tick` — *default `16`*  
   Max blocks to send per tick (kick safety).
+
+**Area miner**
+
+- `area-miner` — *default `false`*  
+  Mine out everything between two corners, top layer first, walking and turning by hand like a player. A DonutSMP Shard pickaxe cuts 3x3 where the whole cut stays inside the area; blocks holding back lava or water are left. With no corners set, you pick them by hitting two blocks. Turns itself off when the area is clear.
+- `area-corner-1` — *default `""`, hidden until enabled*  
+  First corner of the area, as x y z. Empty to pick it with a click.
+- `area-corner-2` — *default `""`, hidden until enabled*  
+  Second corner of the area, as x y z. Empty to pick it with a click.
+- `area-select-with-clicks` — *default `false`, hidden until enabled*  
+  Clear both corners and pick them again by hitting two blocks. Turns the area miner on if it is off.
+- `area-corner-1-at-feet` — *default `false`, hidden until enabled*  
+  Set corner 1 to the block you stand on.
+- `area-corner-1-at-crosshair` — *default `false`, hidden until enabled*  
+  Set corner 1 to the block you look at.
+- `area-corner-2-at-feet` — *default `false`, hidden until enabled*  
+  Set corner 2 to the block you stand on.
+- `area-corner-2-at-crosshair` — *default `false`, hidden until enabled*  
+  Set corner 2 to the block you look at.
+- `area-use-shard` — *default `true`, hidden until enabled*  
+  Use a DonutSMP Shard pickaxe (3x3) wherever the whole cut stays inside the area.
+- `area-eat` — *default `true`, hidden until enabled*  
+  Eat when hungry.
+- `area-mend` — *default `true`, hidden until enabled*  
+  Mend the pickaxe with XP bottles when it gets worn.
+- `area-mend-below` — *default `150`, hidden until enabled*  
+  Durability left at which to stop and mend.
+- `area-pause-in-menus` — *default `true`, hidden until enabled*  
+  Pause while a menu is open.
+- `area-show-area` — *default `true`, hidden until enabled*  
+  Outline the area and the block being mined.
+- `area-chat-feedback` — *default `true`, hidden until enabled*  
+  Say what the area miner is doing in chat.
+
+**Anti ghost block**
+
+- `anti-ghost-block` — *default `false`*  
+  The old client's anti ghost block: a block you break stays visible until the server confirms the break, and mining waits on it, so you never end up with invisible ghost blocks. Works with normal mining; untick the methods above to use it on its own. Off in singleplayer.
 
 
 ### nbt-adder++
@@ -3428,12 +3752,16 @@ Forces chunks to reload so terrain the server sent but your client never drew sh
 
 ### schematic-builder++
 
-Builds a litematica schematic through the ordinary placement path — real rotations eased into rather than snapped to, real faces, scaffolding instead of blocks floating on nothing, and a pace that wanders and tires. Can let Baritone do the walking while every block still goes down by hand.
+Builds a litematica schematic through the ordinary placement path — real rotations eased into rather than snapped to, real faces, scaffolding instead of blocks floating on nothing, and a pace that wanders and tires. Can let Baritone do the walking while every block still goes down by hand. The engine setting also runs the old client's schematic builder or easy place on your Litematica placements.
 
 **Modes** — Manual, Baritone
 
+**Modes** — Shama, Old_Client, Easy_Place
+
 **General**
 
+- `engine` — *default `Engine.Shama`*  
+  Shama builder is this module's own builder: it reads a .litematic file and places by hand. Old client builder is the old client's schematic builder: it builds the active Litematica placement layer by layer, buying blocks on the DonutSMP auction house, walking with Baritone and climbing on leaves. Easy place is the old client's printer: it places what the active Litematica placements are missing. Both old client engines need Litematica installed.
 - `schematic` — *default `"build.litematic"`*  
   File to build, from the schematics folder in your Minecraft directory. Include the .litematic on the end. Litematica writes there by default, so anything you have saved should already be sitting in it.
 - `reload` — *default `false`*  
@@ -3520,6 +3848,82 @@ Builds a litematica schematic through the ordinary placement path — real rotat
   Colour for blocks still to place.
 - `stuck-color` — *default `rgba(255, 70, 70, 110)`, hidden until enabled*  
   Colour for the ones it gave up on, so you can see what needs a hand.
+
+**Old client builder**
+
+- `old-buy-from-ah` — *default `true`, hidden until enabled*  
+  Buy blocks you are missing from the DonutSMP auction house.
+- `old-max-per-listing` — *default `"10m"`, hidden until enabled*  
+  Most to pay for one auction house listing, e.g. 10m.
+- `old-budget` — *default `""`, hidden until enabled*  
+  Most to spend in total, e.g. 500m. Empty means no limit.
+- `old-refresh` — *default `1000`, hidden until enabled*  
+  How often to refresh the auction house while buying, in milliseconds.
+- `old-climb` — *default `true`, hidden until enabled*  
+  Pillar up on leaves to reach high layers.
+- `old-support-leaves` — *default `true`, hidden until enabled*  
+  Put leaves under blocks that need support while building.
+- `old-walk` — *default `false`, hidden until enabled*  
+  Walk with Baritone between build spots, when Baritone is installed; otherwise the builder's own planner walks.
+- `old-crafter-slots` — *default `true`, hidden until enabled*  
+  Set crafters' disabled slots to match the schematic.
+- `old-click-states` — *default `true`, hidden until enabled*  
+  Click repeaters and comparators into the schematic's delay and mode.
+- `old-place-water` — *default `true`, hidden until enabled*  
+  Place the schematic's water and lava.
+- `old-sell-leftovers` — *default `true`, hidden until enabled*  
+  Sell blocks left over afterwards with /sell.
+- `old-keep-totem` — *default `true`, hidden until enabled*  
+  Keep a totem in your offhand while building.
+- `old-relog-ghosts` — *default `true`, hidden until enabled*  
+  Relog when the world fills with ghost blocks, to get the real ones back.
+- `old-place-tnt` — *default `false`, hidden until enabled*  
+  Also place TNT from the schematic.
+- `old-machine-last` — *default `true`, hidden until enabled*  
+  Place pistons and observers last, so they do not fire while the build goes up.
+- `old-flip-levers` — *default `true`, hidden until enabled*  
+  Flip levers into the schematic's position.
+- `old-relax-facing` — *default `true`, hidden until enabled*  
+  When a block cannot be placed facing the right way, place it anyway and fix it later.
+- `old-eat` — *default `true`, hidden until enabled*  
+  Eat when hungry.
+- `old-tick-delay` — *default `1`, hidden until enabled*  
+  Ticks to wait between placements.
+- `old-chat-feedback` — *default `true`, hidden until enabled*  
+  Say what the builder is doing in chat.
+
+**Easy place**
+
+- `easy-all-blocks` — *default `true`, hidden until enabled*  
+  Place every missing block, not only the ones you look at.
+- `easy-rotation-spoof` — *default `true`, hidden until enabled*  
+  Turn your head on the server only, not on your screen, to place blocks facing the right way.
+- `easy-max-yaw-change` — *default `120`, hidden until enabled*  
+  Most the head may turn in one tick, in degrees.
+- `easy-inventory-source` — *default `InventoryPickSourceMode.HOTBAR_ONLY`, hidden until enabled*  
+  Where to take blocks from: the hotbar only, or the whole inventory.
+- `easy-schematic-only` — *default `true`, hidden until enabled*  
+  Only place where the schematic wants a block.
+- `easy-tick-delay` — *default `0`, hidden until enabled*  
+  Ticks to wait between placements.
+- `easy-fov-filter` — *default `false`, hidden until enabled*  
+  Only place blocks inside a cone in front of you.
+- `easy-draw-fov` — *default `false`, hidden until enabled*  
+  Draw the cone.
+- `easy-fov-degrees` — *default `60`, hidden until enabled*  
+  Width of the cone, in degrees.
+- `easy-schematic-aura` — *default `true`, hidden until enabled*  
+  Place every missing block within reach around you.
+- `easy-aura-range` — *default `4`, hidden until enabled*  
+  Reach of the schematic aura, in blocks.
+- `easy-hopper-force-facing` — *default `true`, hidden until enabled*  
+  Place hoppers facing the way the schematic wants, whatever you look at.
+- `easy-baritone-walk` — *default `false`, hidden until enabled*  
+  Walk to missing blocks with Baritone, when it is installed.
+- `easy-chat-feedback` — *default `true`, hidden until enabled*  
+  Say what easy place is doing in chat.
+- `easy-debug` — *default `false`, hidden until enabled*  
+  Write placement details to the log.
 
 
 ### swing-speed++
@@ -3726,6 +4130,44 @@ Hover behind or in front of a player and swing to touch them. Normal mode locks 
   In Legit mode, crouch at the moment of contact.
 
 
+### block-overlay++
+
+A smooth, animated outline and fill on the block you look at, with mining progress, in place of the vanilla outline.
+
+**Modes** — Both, Outline, Fill
+
+**Modes** — Theme, Gradient, Solid, Rainbow
+
+**General**
+
+- `style` — *default `BoStyle.Both`*  
+  Draw the outline, the fill, or both.
+- `color-mode` — *default `BoColorMode.Theme`*  
+  Theme uses Meteor's GUI accent colour; Gradient blends the two colours below; Solid is one colour; Rainbow cycles through the hues.
+- `color` — *default `rgba(242, 178, 58, 255)`, hidden until enabled*  
+  Main colour.
+- `second-color` — *default `rgba(255, 230, 176, 255)`, hidden until enabled*  
+  Second colour for Gradient.
+- `flow` — *default `true`, hidden until enabled*  
+  Let the colours flow around the block over time.
+- `fill-opacity` — *default `20`, hidden until enabled*  
+  How see-through the fill is, in percent.
+- `width` — *default `2`, hidden until enabled*  
+  Outline thickness.
+- `glow` — *default `true`, hidden until enabled*  
+  Soft glow around the outline.
+- `smooth` — *default `true`*  
+  Glide from block to block instead of jumping.
+- `smooth-speed` — *default `16`, hidden until enabled*  
+  How fast it glides.
+- `mining-progress` — *default `true`*  
+  Fill the block up as you mine it.
+- `face-only` — *default `false`*  
+  Only the face you are looking at, not the whole block.
+- `see-through` — *default `false`*  
+  Draw it through other blocks.
+
+
 ### book-bot++
 
 Writes the held writable book with your text.
@@ -3808,7 +4250,7 @@ Custom FOV, view-bob, motion blur and colour grading.
 
 ### chat-extras++
 
-Chat spam + proximity message-aura.
+Chat spam + proximity message-aura, and a /tpa or /tpahere macro.
 
 **General**
 
@@ -3825,10 +4267,21 @@ Chat spam + proximity message-aura.
 - `aura-range` — *default `6`, hidden until enabled*  
   How far the message-aura reaches (blocks).
 
+**Tp macro**
+
+- `tp-macro` — *default `false`*  
+  Send /tpa or /tpahere to one player on a timer, waiting out the server's command cooldown and clicking through the DonutSMP confirm menu.
+- `tp-macro-command` — *default `TmCommand.tpa`, hidden until enabled*  
+  Send /tpa (you go to them) or /tpahere (they come to you).
+- `tp-macro-player` — *default `""`, hidden until enabled*  
+  Name of the player to send requests to.
+- `tp-macro-interval` — *default `1`, hidden until enabled*  
+  Seconds between requests.
+
 
 ### fake-visuals++
 
-Client-side fakes for screenshots — a pay receipt that never sends, and a sidebar of your own invention.
+Client-side fakes for screenshots — a pay receipt that never sends, a sidebar of your own invention, fake stats and anyone's skin.
 
 **Fake Pay**
 
@@ -3877,6 +4330,15 @@ Client-side fakes for screenshots — a pay receipt that never sends, and a side
 - `fake-team` — *default `"Shama"`, hidden until enabled*  
   Team to show. Blank scrambles it.
 
+**Skin change**
+
+- `skin-change` — *default `false`*  
+  Wear any player's skin on your own screen: one name for yourself (including your first-person arm) and one for everyone else. Skins are fetched from Mojang by name; nobody else sees the change.
+- `skin-self-player` — *default `""`, hidden until enabled*  
+  Player whose skin you wear. Blank keeps your own.
+- `skin-others-player` — *default `""`, hidden until enabled*  
+  Player whose skin everyone else wears on your screen. Blank keeps theirs.
+
 
 ### force-commands++
 
@@ -3886,9 +4348,30 @@ Give yourself operator permissions so all commands work even with cheats off. Wo
 
 ### hide-chat++
 
-Hides chat & history but still lets you type.
+Hides chat & history but still lets you type, and can hide your items on screen for streams.
 
-*No settings.*
+**Modes** — Chat, Items, Chat_And_Items
+
+**Modes** — Totem, Random, Empty
+
+**General**
+
+- `hide` — *default `Hide.Chat`*  
+  What to hide. Chat hides the chat feed and history (you can still type). Items is the old client's no inv leak: your hotbar, inventory, armour model and held-item name show stand-ins instead of your real items, for streams and screen shares.
+
+**No inv leak**
+
+- `item-style` — *default `ItemStyle.Totem`, hidden until enabled*  
+  What your items look like: Totem shows a totem in every slot, Random shows a believable made-up loadout, Empty shows nothing.
+- `fill-empty-slots` — *default `true`, hidden until enabled*  
+  Put stand-ins in empty slots too, so nobody can tell how full your inventory is.
+- `hide-tooltips` — *default `true`, hidden until enabled*  
+  Hide the tooltip of your own items in menus.
+- `hide-item-name` — *default `true`, hidden until enabled*  
+  Hide the item name that pops up above the hotbar when you switch slots.
+- `hide-selected-slot` — *default `true`, hidden until enabled*  
+  Hide the hotbar highlight, so nobody can tell which slot you hold.
+
 
 ### hostile-esp++
 
@@ -4063,14 +4546,32 @@ Rain + low-durability chat alerts, and a low health warning on the screen edges.
 
 ### order-ah-trader++
 
-DonutSMP: sells an item on the auction house, undercuts other sellers, relists when beaten and restocks itself through /order buy orders.
+DonutSMP: sells an item on the auction house, undercuts other sellers, relists when beaten and restocks itself through /order buy orders. Can run auto sell or order dropper instead.
 
 **Modes** — Beat_Top_Order, Fixed
 
+**Modes** — Trader, Auto_Sell, Order_Dropper
+
 **General**
 
+- `macro` — *default `Macro.Trader`*  
+  What to run. Trader is the auction house trader set up below; Auto Sell keeps the /sell menu open and sells everything not on its never-sell list; Order Dropper collects one of your orders and drops pages of it, then turns off. The product, selling and restock settings only apply to Trader.
 - `product` — *default `1`*  
   Which of the five product slots to trade. Each slot keeps its own item and prices.
+
+**Auto sell**
+
+- `never-sell` — *default `"minecraft:netherite_sword", "golden_apple", "minecraft:totem_of_undying"`, hidden until enabled*  
+  Items that are never put in the /sell menu, as item ids (minecraft: is optional).
+
+**Order dropper**
+
+- `drop-order-slot` — *default `0`, hidden until enabled*  
+  Which of your orders to drop from, counting from 0 for the first one in Your Orders.
+- `drop-pages` — *default `1`, hidden until enabled*  
+  How many pages of the collect menu to drop.
+- `drop-delay` — *default `0.5`, hidden until enabled*  
+  Seconds to wait between dropping pages.
 
 
 ### packet-logger++
