@@ -218,6 +218,12 @@ public class Noclip extends Module {
     }
 
     /** Boat noclip: the old client's boat noclip. Flies the boat you ride through blocks and entities, pacing its movement packets to what the server will accept, keeping clear of lava and dodging the fly kick. */
+    /** Turns boat noclip off, for movement-extras++ boat fly, which cannot run at the same time. */
+    static void stopBoatNoclip() {
+        Noclip m = meteordevelopment.meteorclient.systems.modules.Modules.get().get(Noclip.class);
+        if (m != null && m.boatNoclip.get()) m.boatNoclip.set(false);
+    }
+
     public final class BoatNoclip {
         public static volatile BoatNoclip active;
         private static final double MAX_MISS = 0.24;
@@ -244,6 +250,7 @@ public class Noclip extends Module {
         private double burst = 4.0;
         private double lastMoveLength;
         void onEnable() {
+            MovementExtras.stopBoatFly();
             this.antiKicker.start(bnDelay.get().intValue());
             active = this;
             VehicleHook.refresh();
@@ -658,8 +665,8 @@ public class Noclip extends Module {
     }
 
     /**
-     * The old client's vehicle hook, kept to the boat noclip part: the mixins on Entity.move and the boat paddles ask it
-     * what the boat should do while boat noclip flies it.
+     * The old client's vehicle hook: the mixins on Entity.move and the boat paddles ask it what the vehicle should do while
+     * boat noclip, or movement-extras++ boat fly and entity speed (old client engine), drive it.
      */
     public static final class VehicleHook {
         private static final double DIAGONAL = 1.0 / Math.sqrt(2.0);
@@ -669,7 +676,7 @@ public class Noclip extends Module {
         }
 
         public static void refresh() {
-            anyActive = BoatNoclip.active != null;
+            anyActive = BoatNoclip.active != null || MovementExtras.BoatFly.active != null || MovementExtras.EntitySpeed.active != null;
         }
 
         public static Vec3d onEntityMove(Entity entity, MovementType type, Vec3d movement) {
@@ -687,7 +694,42 @@ public class Noclip extends Module {
 
                         return result;
                     } else {
-                        return movement;
+                        MovementExtras.EntitySpeed speed = MovementExtras.EntitySpeed.active;
+                        MovementExtras.BoatFly fly = MovementExtras.BoatFly.active;
+                        double velX = velocity.x;
+                        double velY = velocity.y;
+                        double velZ = velocity.z;
+                        boolean overridden = false;
+                        if (speed != null) {
+                            if (speed.appliesTo(entity)) {
+                                Vec3d horizontal = horizontalVelocity(player, speed.horizontalSpeed());
+                                velX = horizontal.x;
+                                velZ = horizontal.z;
+                                overridden = true;
+                            }
+                        } else if (fly != null) {
+                            Vec3d horizontal = horizontalVelocity(player, fly.horizontalSpeed());
+                            velX = horizontal.x;
+                            velZ = horizontal.z;
+                            overridden = true;
+                        }
+
+                        if (fly != null) {
+                            velY = fly.verticalVelocity();
+                            overridden = true;
+                            entity.setYaw(player.getYaw());
+                        }
+
+                        if (!overridden) {
+                            return movement;
+                        } else {
+                            Vec3d result = new Vec3d(velX, velY, velZ);
+                            if (movement == velocity) {
+                                entity.setVelocity(result);
+                            }
+
+                            return result;
+                        }
                     }
                 } else {
                     return movement;
@@ -698,7 +740,11 @@ public class Noclip extends Module {
         }
 
         public static boolean locksBoatTurning(AbstractBoatEntity boat) {
-            return anyActive && boat.getEntityWorld().isClient() && BoatNoclip.active != null;
+            if (MovementExtras.meteorBoatFlyOn()) {
+                return true;
+            }
+
+            return anyActive && boat.getEntityWorld().isClient() && (BoatNoclip.active != null || MovementExtras.BoatFly.active != null);
         }
 
         public static Vec3d horizontalVelocity(ClientPlayerEntity player, double bps) {

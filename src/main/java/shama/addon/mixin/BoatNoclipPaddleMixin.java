@@ -6,7 +6,7 @@ import net.minecraft.entity.vehicle.AbstractBoatEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Boat noclip in noclip++: stops the paddles turning the boat, so it faces where you look. */
+/** Vehicle hook: stops the paddles turning the boat during boat noclip or boat fly, so it faces where you look. */
 @Mixin({AbstractBoatEntity.class})
 public abstract class BoatNoclipPaddleMixin {
     @ModifyExpressionValue(
