@@ -287,9 +287,12 @@ public final class Glyphs {
 
             this.quads = 0;
             if (this.lines != 0) {
-                VisibilityConfigurable properties = GizmoDrawing.collect(this);
-                if (onTop) {
-                    properties.ignoreOcclusion();
+                // vanilla only keeps gizmos made inside a collector scope; Meteor's 3D render event runs outside one
+                try (GizmoDrawing.CollectorScope scope = MinecraftClient.getInstance().worldRenderer.startDrawingGizmos()) {
+                    VisibilityConfigurable properties = GizmoDrawing.collect(this);
+                    if (onTop) {
+                        properties.ignoreOcclusion();
+                    }
                 }
             }
         }

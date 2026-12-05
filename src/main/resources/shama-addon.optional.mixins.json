@@ -7,6 +7,7 @@
   "client": [
     "AntiGhostBlockClientWorldMixin",
     "AntiGhostBlockInteractionMixin",
+    "BlockOverlayWorldRendererMixin",
     "BoatFlySetbackMixin",
     "BoatFlyTickMixin",
     "BoatFlyVehicleMixin",
