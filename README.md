@@ -62,7 +62,7 @@ what the server already sent you.
 
 ## Worth starting with
 
-- **anti-anti-esp++** — Recovers blocks the server left out of your chunk data. It listens to the messages that carry a real position — block entities, particles, sounds, live block changes — and keeps only the ones landing where your client shows plain stone, which is the server contradicting itself. Leak ESP boxes every block entity the server lets slip, and blocks it hides but still gives away through chest and crafter events, sounds and light. Storage ESP bypass boxes chests, shulkers, spawners and other storage found from block states as well as block entities, so storage the server strips the block entity from still shows.
+- **anti-anti-esp++** — Reads the channels a server cannot fake — block entities, particles, sounds — and keeps only what lands where your client shows plain stone.
 - **active-chunk-detector++** — Tells a chunk somebody is holding open from one nobody has touched, by reading the parts of its state that only move while a player is near.
 - **anomaly-scan++** — Learns what ordinary ground looks like on your server, then flags what does not match. Finds builds made from plain terrain that block lists never catch.
 - **find-log++** — Every find from every detection module in one list with coordinates, sorted by distance or by when it happened.
