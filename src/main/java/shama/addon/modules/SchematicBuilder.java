@@ -129,11 +129,21 @@ public class SchematicBuilder extends Module {
 
         Engine(String label) { this.label = label; }
 
-        @Override public String toString() { return label; }
+        /** Whether this engine can run: the old client engines read Litematica's placements, so they need it installed. */
+        public boolean usable() { return this == Shama || Litematica.present(); }
+
+        @Override public String toString() { return usable() ? label : label + " (needs Litematica)"; }
     }
 
     private final SettingGroup sg = settings.getDefaultGroup();
-    private final Setting<Engine> engine = sg.add(new EnumSetting.Builder<Engine>().name("engine").description("Shama builder is this module's own builder: it reads a .litematic file and places by hand. Old client builder is the old client's schematic builder: it builds the active Litematica placement layer by layer, buying blocks on the DonutSMP auction house, walking with Baritone and climbing on leaves. Easy place is the old client's printer: it places what the active Litematica placements are missing. Both old client engines need Litematica installed.").defaultValue(Engine.Shama).onChanged(v -> { if (isActive()) toggle(); }).build());
+    private final Setting<Engine> engine = sg.add(new EnumSetting.Builder<Engine>().name("engine").description("Shama builder is this module's own builder: it reads a .litematic file and places by hand. Old client builder is the old client's schematic builder: it builds the active Litematica placement layer by layer, buying blocks on the DonutSMP auction house, walking with Baritone and climbing on leaves. Easy place is the old client's printer: it places what the active Litematica placements are missing. Both old client engines need Litematica installed: without it they show as needing Litematica and cannot be picked.").defaultValue(Engine.Shama).onChanged(v -> {
+        if (!v.usable()) {
+            ModuleChat.send(this, ModuleChat.body().warn(v.label + " needs Litematica").text(", which is not installed. Staying on Shama builder."));
+            this.engine.set(Engine.Shama);
+            return;
+        }
+        if (isActive() && this.running != v) toggle();
+    }).build());
 
     private final Setting<String> fileName = sg.add(new StringSetting.Builder()
         .name("schematic")
