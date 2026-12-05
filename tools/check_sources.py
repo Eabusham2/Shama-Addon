@@ -119,6 +119,9 @@ def check_settings(path, text):
         qualified = len(re.findall(r"(?<![\w.])\w+\." + var + r"\.get\(\)", text))
         # a keybind setting does its work through the action it was built with
         acts = 1 if ".action(" in m.group(0) else 0
+        # a button-style switch acts in its onChanged and flips itself back off
+        if ".onChanged(" in m.group(0) and re.search(r"(?<![\w])(?:this\.)?" + var + r"\.set\(false\)", m.group(0)):
+            acts = 1
         if reads - inside + refs + passed + qualified + acts < 1:
             note("DEAD", name, f"{var} is never read")
 
