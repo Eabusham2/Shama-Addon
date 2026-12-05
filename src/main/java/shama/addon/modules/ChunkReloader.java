@@ -3,20 +3,46 @@ package shama.addon.modules;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
+import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
+import net.minecraft.client.gui.screen.world.LevelLoadingScreen;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.network.ServerAddress;
+import net.minecraft.client.network.ServerInfo;
+import net.minecraft.client.world.ClientWorld;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import shama.addon.util.Geodes.LevelUtil;
 import meteordevelopment.orbit.EventHandler;
 
 /**
  * ChunkReloaderV2 — their module, verbatim logic: runs a 4-command sequence (default
  * delhome -> sethome -> rtp -> home) on a delay to force a chunk reload. It just sends the
  * player's own configurable chat commands; nothing else.
+ *
+ * The method setting adds the old client's auto relog as a second way to reload chunks: it relogs once each time you
+ * go below a height in the overworld.
  */
 public class ChunkReloader extends Module {
     private enum Phase { IDLE, CMD1, CMD2, CMD3, CMD4, DONE }
+
+    public enum Method {
+        Command_Sequence("Command sequence"), Relog_At_Y("Relog at Y");
+
+        private final String label;
+
+        Method(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
 
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgCommands = settings.createGroup("Commands");
     private final SettingGroup sgTiming = settings.createGroup("Timing");
 
+    private final Setting<Method> method = sgGeneral.add(new EnumSetting.Builder<Method>().name("method").description("Command sequence runs the commands below to force a chunk reload. Relog at Y is the old client's auto relog: it stays on and relogs once each time you go below a height in the overworld, so the server sends you the chunks again. The command and timing settings only apply to Command sequence.").defaultValue(Method.Command_Sequence).build());
     private final Setting<Boolean> autoDisable = sgGeneral.add(new BoolSetting.Builder().name("auto-disable").description("Automatically disable the module after the command sequence completes.").defaultValue(true).build());
     private final Setting<Boolean> clientReload = sgGeneral.add(new BoolSetting.Builder().name("client-reload").description("Also force the client to redraw all chunks locally when the sequence finishes (or immediately, if the command sequence is off).").defaultValue(false).build());
     private final Setting<Boolean> commandSequence = sgGeneral.add(new BoolSetting.Builder().name("command-sequence").description("Run the server command sequence below (delhome -> sethome -> rtp -> home) to force a real chunk reload.").defaultValue(true).build());
@@ -32,13 +58,20 @@ public class ChunkReloader extends Module {
     private final Setting<Integer> randomJitter = sgTiming.add(new IntSetting.Builder().name("random-jitter").description("Random extra ticks added to each delay.").defaultValue(5).range(0, 60).sliderRange(0, 40).build());
     private final Setting<Integer> loopCooldown = sgTiming.add(new IntSetting.Builder().name("loop-cooldown").description("Extra delay before restarting when looping.").defaultValue(40).range(10, 600).sliderRange(20, 300).visible(() -> !autoDisable.get() && loop.get()).build());
 
+
+    private final SettingGroup sgAr = settings.createGroup("Relog at Y");
+    private final Setting<Integer> arYLevel = sgAr.add(new IntSetting.Builder().name("relog-y-level").description("Relog when you go below this height. You have to have been at least 4 blocks above it for two seconds first, so it fires once per trip down.").defaultValue(0).range(-60, 16).sliderRange(-60, 16).visible(() -> method.get() == Method.Relog_At_Y).build());
+    private final Setting<Double> arDelay = sgAr.add(new DoubleSetting.Builder().name("relog-delay").description("Seconds to wait on the server list before joining back.").defaultValue(3).range(1, 30).sliderRange(1, 30).decimalPlaces(1).visible(() -> method.get() == Method.Relog_At_Y).build());
+
     private Phase phase = Phase.IDLE;
+    private final AutoRelog relog = new AutoRelog();
     private int ticksRemaining;
     private int cycleCount;
 
-    public ChunkReloader() { super(shama.addon.ShamaAddon.PLAYER, "chunk-reloader++", "Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload."); }
+    public ChunkReloader() { super(shama.addon.ShamaAddon.PLAYER, "chunk-reloader++", "Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload, or relogs when you go below a height."); }
 
     @Override public void onActivate() {
+        if (method.get() == Method.Relog_At_Y) { relog.onEnable(); return; }
         if (!commandSequence.get()) { doClientReload(); toggle(); return; }
         phase = Phase.CMD1; ticksRemaining = 0; cycleCount = 0;
         if (chatFeedback.get()) info("§aStarting RTP sequence...");
@@ -50,7 +83,12 @@ public class ChunkReloader extends Module {
             if (chatFeedback.get()) info("§7Client chunks redrawn.");
         }
     }
-    @Override public void onDeactivate() { phase = Phase.IDLE; ticksRemaining = 0; }
+    @Override public void onDeactivate() { phase = Phase.IDLE; ticksRemaining = 0; if (method.get() == Method.Relog_At_Y) relog.onDisable(); }
+
+    @EventHandler
+    private void onRelogTick(TickEvent.Pre event) {
+        if (method.get() == Method.Relog_At_Y) relog.onTick();
+    }
 
     private int getDelay() { return Bypass.macroDelay(delayTicks.get()) + getJitter(); }
     private int getJitter() { return randomJitter.get() > 0 ? (int) (Math.random() * randomJitter.get()) : 0; }
@@ -81,5 +119,109 @@ public class ChunkReloader extends Module {
         String c = cmd.startsWith("/") ? cmd.substring(1) : cmd;
         if (chatFeedback.get()) info("§7[%d/4] §fSending: §e/%s", index, c);
         if (mc.getNetworkHandler() != null) mc.getNetworkHandler().sendChatCommand(c);
+    }
+
+    /** Auto relog: the old client's auto relog. Relogs once each time you go down past a height in the overworld, which makes the server send the chunks around you again. */
+    private final class AutoRelog {
+        private static final Logger LOGGER = LoggerFactory.getLogger("Shama");
+        private static final int REARM_HEIGHT = 4;
+        private static final int REARM_TICKS = 40;
+
+
+        private ClientWorld seenLevel;
+        private ClientPlayerEntity seenPlayer;
+        private int aboveTicks;
+        private ServerInfo rejoin;
+        private boolean disconnected;
+        private int rejoinTicks;
+
+
+            void onEnable() {
+            this.forget();
+        }
+
+            void onDisable() {
+            this.forget();
+        }
+
+        private void forget() {
+            this.seenLevel = null;
+            this.seenPlayer = null;
+            this.aboveTicks = 0;
+            this.rejoin = null;
+            this.disconnected = false;
+        }
+
+        void onTick() {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (this.rejoin != null) {
+                this.waitToRejoin(mc);
+            } else {
+                ClientPlayerEntity player = mc.player;
+                ClientWorld level = mc.world;
+                if (player != null && level != null && !(mc.currentScreen instanceof LevelLoadingScreen)) {
+                    if (level != this.seenLevel || player != this.seenPlayer) {
+                        this.seenLevel = level;
+                        this.seenPlayer = player;
+                        this.aboveTicks = 0;
+                    }
+
+                    if (!LevelUtil.isOverworld(level)) {
+                        this.aboveTicks = 0;
+                    } else {
+                        double y = player.getY();
+                        float line = arYLevel.get().floatValue();
+                        if (y >= line + 4.0F) {
+                            if (this.aboveTicks < 40) {
+                                this.aboveTicks++;
+                            }
+                        } else if (y < line) {
+                            boolean armed = this.aboveTicks >= 40;
+                            this.aboveTicks = 0;
+                            if (armed) {
+                                this.relog(mc, y);
+                            }
+                        }
+                    }
+                } else {
+                    this.aboveTicks = 0;
+                }
+            }
+        }
+
+        private void relog(MinecraftClient mc, double y) {
+            ServerInfo server = mc.isInSingleplayer() ? null : mc.getCurrentServerEntry();
+            if (server != null && !server.isRealm()) {
+                LOGGER.info("[Shama] Auto Relog: reached Y {}, relogging", (int)Math.floor(y));
+                this.rejoin = server;
+                this.disconnected = false;
+                this.rejoinTicks = Math.round(arDelay.get().floatValue() * 20.0F);
+                mc.send(() -> {
+                    if (this.rejoin == server && mc.world != null) {
+                        mc.disconnect(ClientWorld.QUITTING_MULTIPLAYER_TEXT);
+                        this.disconnected = true;
+                    }
+                });
+            }
+        }
+
+        private void waitToRejoin(MinecraftClient mc) {
+            if (this.disconnected) {
+                if (mc.world == null && mc.currentScreen instanceof MultiplayerScreen) {
+                    if (--this.rejoinTicks <= 0) {
+                        ServerInfo server = this.rejoin;
+                        Screen serverList = mc.currentScreen;
+                        this.rejoin = null;
+                        mc.send(() -> {
+                            if (mc.currentScreen == serverList && mc.world == null) {
+                                ConnectScreen.connect(serverList, mc, ServerAddress.parse(server.address), server, false, null);
+                            }
+                        });
+                    }
+                } else {
+                    this.rejoin = null;
+                }
+            }
+        }
     }
 }
