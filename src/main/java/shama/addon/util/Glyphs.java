@@ -1676,4 +1676,36 @@ public final class Glyphs {
             lines.line(ax, 63.0, az, bx, 63.0, bz, color, 1.5F);
         }
     }
+
+    /**
+     * The old client's tracer engine, kept to drawing: a fogless line from where Meteor starts its tracers (the
+     * crosshair) to a point in the world. The old client worked the start point out from the view matrices itself;
+     * Meteor already does that every frame, so its point is used.
+     */
+    public static final class TracerEngine {
+        private static final float WIDTH = 1.5F;
+
+        private TracerEngine() {
+        }
+
+        private static FoglessLines lines() {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            return FoglessLines.forFrame(mc.getRenderTickCounter().getTickProgress(true));
+        }
+
+        private static Vec3d origin() {
+            return new Vec3d(meteordevelopment.meteorclient.utils.render.RenderUtils.center.x, meteordevelopment.meteorclient.utils.render.RenderUtils.center.y, meteordevelopment.meteorclient.utils.render.RenderUtils.center.z);
+        }
+
+        public static void draw(Vec3d target, int argb) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc.player != null && mc.world != null && (mc.currentScreen == null || mc.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen)) {
+                lines().line(origin(), target, argb, WIDTH);
+            }
+        }
+
+        public static void stem(Vec3d feet, double height, int argb) {
+            lines().line(feet, feet.add(0.0, height, 0.0), argb, WIDTH);
+        }
+    }
 }

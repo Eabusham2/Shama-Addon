@@ -27,6 +27,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import shama.addon.util.Geodes.AdvancedFinder;
+import shama.addon.util.Bridge.ModuleChat;
+import shama.addon.util.Geodes.NetheriteChunkTracker;
+import shama.addon.util.Geodes.NetheriteVisuals;
+import java.util.Comparator;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
 
 /**
  * Ore Spotter — looks exactly like Ore Sim++ (same boxes, shape modes, per-ore
@@ -147,7 +155,7 @@ public class OreSpotter extends Module {
     }
 
     public OreSpotter() {
-        super(shama.addon.ShamaAddon.HUNT, "ore-spotter++", "X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as you move.");
+        super(shama.addon.ShamaAddon.HUNT, "ore-spotter++", "X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as you move. Also has the old client's netherite finder.");
     }
 
     /** Category per block type, worked out once — the scan asks this for every block it reads. */
@@ -184,8 +192,53 @@ public class OreSpotter extends Module {
         return mc.world.getRegistryKey() == net.minecraft.world.World.NETHER;
     }
 
+    // ------------------------------------------------------------------ old client netherite finder
+
+    public enum NfProbeStyle {
+        Dots("Dots"), Cubes("Cubes"), Pulses("Pulses");
+
+        private final String label;
+
+        NfProbeStyle(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
+
+    private final SettingGroup sgNf = settings.createGroup("Netherite finder");
+    private final Setting<Boolean> shamaFinder = sgNf.add(new BoolSetting.Builder().name("shama-finder").description("Run this module's own ore highlighting, everything in the groups above. Untick it to run only the old client's netherite finder below.").defaultValue(true).build());
+    private final Setting<Boolean> netheriteFinder = sgNf.add(new BoolSetting.Builder().name("netherite-finder").description("Also run the old client's netherite finder: in the Nether it boxes the chunk sections where the server's chunk data shows ancient debris hidden inside the stone, with tracers to the nearest ones. Runs alongside this module's own ore highlighting.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.netherite.onEnable(); else this.netherite.onDisable(); } }).build());
+    private final Setting<SettingColor> nfColor = sgNf.add(new ColorSetting.Builder().name("netherite-color").description("Colour of nearby sections.").defaultValue(new SettingColor(255, 122, 0, 255)).visible(netheriteFinder::get).build());
+    private final Setting<SettingColor> nfFarColor = sgNf.add(new ColorSetting.Builder().name("netherite-far-color").description("Colour of far sections; the boxes fade from the near colour to this one.").defaultValue(new SettingColor(77, 163, 255, 255)).visible(netheriteFinder::get).build());
+    private final Setting<Integer> nfFade = sgNf.add(new IntSetting.Builder().name("netherite-fade-distance").description("Distance over which the colour fades from near to far.").defaultValue(192).range(32, 512).sliderRange(32, 512).visible(netheriteFinder::get).build());
+    private final Setting<Integer> nfRange = sgNf.add(new IntSetting.Builder().name("netherite-range").description("How far away sections are drawn.").defaultValue(512).range(64, 1024).sliderRange(64, 1024).visible(netheriteFinder::get).build());
+    private final Setting<Boolean> nfTracers = sgNf.add(new BoolSetting.Builder().name("netherite-tracers").description("Draw tracers to the nearest sections.").defaultValue(true).visible(netheriteFinder::get).build());
+    private final Setting<Integer> nfTracerCount = sgNf.add(new IntSetting.Builder().name("netherite-tracer-count").description("How many of the nearest sections get a tracer.").defaultValue(3).range(1, 8).sliderRange(1, 8).visible(() -> netheriteFinder.get() && nfTracers.get()).build());
+    private final Setting<Boolean> nfAdvanced = sgNf.add(new BoolSetting.Builder().name("netherite-advanced-finder (risky)").description("Probe the blocks of each section with block-break packets so the server reveals exactly which ones are ancient debris. Sends a lot of packets and anti-cheats can notice it.").defaultValue(false).visible(netheriteFinder::get).build());
+    private final Setting<Boolean> nfShowProbes = sgNf.add(new BoolSetting.Builder().name("netherite-show-probes").description("Show the probes as they go out.").defaultValue(true).visible(() -> netheriteFinder.get() && nfAdvanced.get()).build());
+    private final Setting<NfProbeStyle> nfProbeStyle = sgNf.add(new EnumSetting.Builder<NfProbeStyle>().name("netherite-probe-style").description("How the probes look.").defaultValue(NfProbeStyle.Dots).visible(() -> netheriteFinder.get() && nfAdvanced.get() && nfShowProbes.get()).build());
+    private final Setting<Integer> nfMissingFrom = sgNf.add(new IntSetting.Builder().name("netherite-missing-from").description("Mark a section as missing debris once this much of it has been probed without finding any.").defaultValue(60).range(30, 100).sliderRange(30, 100).visible(() -> netheriteFinder.get() && nfAdvanced.get() && nfShowProbes.get()).build());
+    private final Setting<Boolean> nfChat = sgNf.add(new BoolSetting.Builder().name("netherite-chat").description("Say in chat when new hidden-debris sections are found, with the nearest one's coordinates.").defaultValue(false).visible(netheriteFinder::get).build());
+
+    private final NetheriteFinder netherite = new NetheriteFinder();
+
+    @EventHandler
+    private void onNetheriteTick(TickEvent.Pre event) {
+        if (netheriteFinder.get()) netherite.onTick();
+    }
+
+    @EventHandler
+    private void onNetheriteRender(Render3DEvent event) {
+        if (netheriteFinder.get()) netherite.onRender3D(event);
+    }
+
+    @EventHandler
+    private void onNetheriteLabels(meteordevelopment.meteorclient.events.render.Render2DEvent event) {
+        if (netheriteFinder.get()) netherite.drawLabels(event);
+    }
+
     @Override
     public void onActivate() {
+        if (netheriteFinder.get()) netherite.onEnable();
         oresByChunk.clear(); announced.clear(); newFinds.clear();
         java.util.Arrays.fill(pendingCounts, 0);
         enabledMask = computeMask();
@@ -200,6 +253,7 @@ public class OreSpotter extends Module {
 
     @Override
     public void onDeactivate() {
+        if (netheriteFinder.get()) netherite.onDisable();
         if (scanner != null) { scanner.shutdownNow(); scanner = null; }
         oresByChunk.clear(); announced.clear(); newFinds.clear();
     }
@@ -225,6 +279,7 @@ public class OreSpotter extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
+        if (!shamaFinder.get()) return;
         if (mc.world == null || mc.player == null) return;
         if (mc.world != lastWorld) { lastWorld = mc.world; oresByChunk.clear(); announced.clear(); wasActive = false; }
 
@@ -279,6 +334,7 @@ public class OreSpotter extends Module {
 
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
+        if (!shamaFinder.get()) return;
         if (!wasActive) return;
         if (event.chunk() instanceof WorldChunk wc) queue(wc);
         pruneFar();
@@ -287,6 +343,7 @@ public class OreSpotter extends Module {
     /** Single-block updates (breaks/places) — patch just that block instead of re-scanning. */
     @EventHandler
     private void onBlockUpdate(PacketEvent.Receive event) {
+        if (!shamaFinder.get()) return;
         if (mc.world == null || !wasActive || !(event.packet instanceof BlockUpdateS2CPacket p)) return;
         BlockPos pos = p.getPos();
         long ck = ChunkPos.toLong(pos.getX() >> 4, pos.getZ() >> 4);
@@ -361,6 +418,7 @@ public class OreSpotter extends Module {
 
     @EventHandler
     private void onRender(Render3DEvent event) {
+        if (!shamaFinder.get()) return;
         if (oresByChunk.isEmpty() || !wasActive) return;
         ShapeMode mode = shapeMode.get();
         boolean perOre = colorByOre.get();
@@ -397,5 +455,156 @@ public class OreSpotter extends Module {
         int n = 0;
         for (List<int[]> l : oresByChunk.values()) n += l.size();
         return n + " ores";
+    }
+
+    /** The old client's netherite finder: reads the chunk data the server sends in the Nether for ancient debris it hides from view, boxes those chunk sections, and can probe them to pin down each block. */
+    private final class NetheriteFinder {
+        private static final int MAX_RENDERED_SECTIONS = 128;
+        private static final long NOTIFY_COOLDOWN_MS = 2000L;
+
+
+
+
+
+
+
+
+
+
+        private final AdvancedFinder advancedFinder = new AdvancedFinder(OreSpotter.this);
+        private final NetheriteVisuals visuals = new NetheriteVisuals();
+        private int pendingCount;
+        private BlockPos nearestPending;
+        private double nearestPendingDistanceSq;
+        private long lastNotifyAt;
+
+
+            void onEnable() {
+            this.clearPending();
+            this.lastNotifyAt = 0L;
+            NetheriteChunkTracker.setListener(this::onCandidate);
+            NetheriteChunkTracker.setRevealListener(this::onRevealed);
+        }
+
+            void onDisable() {
+            NetheriteChunkTracker.setListener(null);
+            NetheriteChunkTracker.setRevealListener(null);
+            this.advancedFinder.reset(MinecraftClient.getInstance());
+            this.visuals.clear();
+        }
+
+        private void onRevealed(BlockPos pos) {
+            if (this.advancedFinder.onRevealed(pos)) {
+                this.visuals.burst(pos, nfColor.get().getPacked());
+            }
+        }
+
+        private void onCandidate(NetheriteChunkTracker.Candidate candidate) {
+            if (nfChat.get()) {
+                BlockPos pos = new BlockPos((candidate.chunkX() << 4) + 8, (candidate.sectionY() << 4) + 8, (candidate.chunkZ() << 4) + 8);
+                this.pendingCount++;
+                MinecraftClient mc = MinecraftClient.getInstance();
+                double distanceSq = mc.player != null ? mc.player.squaredDistanceTo(pos.getX(), pos.getY(), pos.getZ()) : 0.0;
+                if (this.nearestPending == null || distanceSq < this.nearestPendingDistanceSq) {
+                    this.nearestPending = pos;
+                    this.nearestPendingDistanceSq = distanceSq;
+                }
+            }
+        }
+        void onTick() {
+            this.flushNotifications();
+            MinecraftClient mc = MinecraftClient.getInstance();
+            this.advancedFinder.maintain(mc);
+            if (nfAdvanced.get()) {
+                if (!this.advancedFinder.armed()) {
+                    this.advancedFinder.arm();
+                }
+
+                this.advancedFinder.tick(mc);
+            } else if (this.advancedFinder.armed()) {
+                this.advancedFinder.disarm(mc);
+            }
+        }
+
+        private void flushNotifications() {
+            if (this.pendingCount != 0) {
+                if (!nfChat.get()) {
+                    this.clearPending();
+                } else {
+                    long now = System.currentTimeMillis();
+                    if (now - this.lastNotifyAt >= 2000L) {
+                        ModuleChat.send(OreSpotter.this,
+                            ModuleChat.body()
+                                .value(this.pendingCount)
+                                .text(" new hidden-debris chunk" + (this.pendingCount == 1 ? " " : "s "))
+                                .good("found")
+                                .text(", nearest at ")
+                                .coords(this.nearestPending.getX(), this.nearestPending.getY(), this.nearestPending.getZ())
+                        );
+                        this.clearPending();
+                        this.lastNotifyAt = now;
+                    }
+                }
+            }
+        }
+
+        private void clearPending() {
+            this.pendingCount = 0;
+            this.nearestPending = null;
+            this.nearestPendingDistanceSq = Double.MAX_VALUE;
+        }
+        void onRender3D(meteordevelopment.meteorclient.events.render.Render3DEvent event) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc.world != null && mc.player != null && NetheriteChunkTracker.isNether(mc.world)) {
+                Vec3d eye = mc.player.getCameraPosVec(event.tickDelta);
+                double maxDistance = nfRange.get().floatValue();
+                List<NetheriteVisuals.Section> sections = new ArrayList<>();
+
+                for (NetheriteChunkTracker.Candidate candidate : NetheriteChunkTracker.snapshot()) {
+                    if (!this.advancedFinder.isDone(candidate)) {
+                        double x = candidate.chunkX() * 16.0;
+                        double y = candidate.sectionY() * 16.0;
+                        double z = candidate.chunkZ() * 16.0;
+                        Box box = new Box(x, y, z, x + 16.0, y + 16.0, z + 16.0);
+                        double distance = Math.sqrt(distanceSq(box, eye));
+                        if (distance <= maxDistance) {
+                            sections.add(new NetheriteVisuals.Section(box, distance, this.advancedFinder.progress(candidate)));
+                        }
+                    }
+                }
+
+                sections.sort(Comparator.comparingDouble(NetheriteVisuals.Section::distance));
+                if (sections.size() > 128) {
+                    sections = sections.subList(0, 128);
+                }
+
+                NetheriteVisuals.Options options = new NetheriteVisuals.Options(
+                    nfColor.get().getPacked(),
+                    nfFarColor.get().getPacked(),
+                    nfFade.get().floatValue(),
+                    maxDistance,
+                    nfProbeStyle.get().toString(),
+                    nfMissingFrom.get().floatValue() / 100.0F,
+                    nfTracers.get() ? nfTracerCount.get().intValue() : 0,
+                    nfShowProbes.get()
+                );
+                this.visuals.render(mc, event.tickDelta, eye, sections, List.copyOf(this.advancedFinder.revealed()), this.advancedFinder, options);
+            } else {
+                this.visuals.clear();
+            }
+        }
+
+        private static double distanceSq(Box box, Vec3d point) {
+            double dx = Math.max(0.0, Math.max(box.minX - point.x, point.x - box.maxX));
+            double dy = Math.max(0.0, Math.max(box.minY - point.y, point.y - box.maxY));
+            double dz = Math.max(0.0, Math.max(box.minZ - point.z, point.z - box.maxZ));
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        void drawLabels(meteordevelopment.meteorclient.events.render.Render2DEvent event) {
+            if (this.visuals.hasLabels()) {
+                this.visuals.overlay(event);
+            }
+        }
     }
 }
