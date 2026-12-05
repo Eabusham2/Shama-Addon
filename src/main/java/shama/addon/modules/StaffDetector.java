@@ -2,6 +2,12 @@ package shama.addon.modules;
 
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
+import java.util.TreeSet;
+import net.minecraft.network.packet.c2s.play.ChatCommandSignedC2SPacket;
+import net.minecraft.network.packet.c2s.play.CommandExecutionC2SPacket;
+import net.minecraft.world.World;
+import shama.addon.donut.Donut.DonutGoliaths;
+import shama.addon.util.Bridge.ScreenText;
 import meteordevelopment.meteorclient.events.render.Render2DEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.Renderer2D;
@@ -118,11 +124,11 @@ public class StaffDetector extends Module {
 
     private final Map<String, String> flaggedOnline = new HashMap<>(); // name -> reason
 
-    public StaffDetector() { super(shama.addon.ShamaAddon.HUNT, "staff-detector++", "Alerts (popup/chat/sound) when likely staff go online or offline."); }
+    public StaffDetector() { super(shama.addon.ShamaAddon.HUNT, "staff-detector++", "Alerts (popup/chat/sound) when likely staff go online or offline. Also tracks DonutSMP staff and media: staff list, staff live and the media base finder."); }
 
-    @Override public void onActivate() { flaggedOnline.clear(); staffListWasOn = false; active = this; }
+    @Override public void onActivate() { flaggedOnline.clear(); staffListWasOn = false; active = this; if (mediaBaseFinder.get()) media.onEnable(); }
 
-    @Override public void onDeactivate() { if (staffListWasOn) staffList.onDisable(); staffListWasOn = false; if (liveWasOn) live.onDisable(); liveWasOn = false; active = null; }
+    @Override public void onDeactivate() { if (staffListWasOn) staffList.onDisable(); staffListWasOn = false; if (liveWasOn) live.onDisable(); liveWasOn = false; active = null; if (mediaBaseFinder.get()) media.onDisable(); }
 
     private String reasonFor(PlayerListEntry e) {
         String plain = e.getProfile().name();
@@ -999,6 +1005,39 @@ public class StaffDetector extends Module {
 
     // ------------------------------------------------------------------ staff live
 
+
+    // ------------------------------------------------------------------ media base finder
+
+    private final SettingGroup sgMb = settings.createGroup("Media base finder");
+    private final Setting<Boolean> mediaBaseFinder = sgMb.add(new BoolSetting.Builder().name("media-base-finder").description("Tell you which DonutSMP media (the camera-tagged team) are on the goliath you land on after /rtp, which is where their base most likely is: a chat line, a big on-screen notice with a chime right after an /rtp, and a small list on screen.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.media.onEnable(); else this.media.onDisable(); } }).build());
+    private final Setting<Boolean> mbReportEmpty = sgMb.add(new BoolSetting.Builder().name("media-report-empty").description("Also say so when there are no media on the goliath.").defaultValue(true).visible(mediaBaseFinder::get).build());
+    private final Setting<Boolean> mbStatusBox = sgMb.add(new BoolSetting.Builder().name("media-status-box").description("Keep a small list of the media on your goliath on screen.").defaultValue(true).visible(mediaBaseFinder::get).build());
+    private final Setting<Double> mbScale = sgMb.add(new DoubleSetting.Builder().name("media-scale").description("Size of the on-screen list.").defaultValue(1).range(0.5, 3).sliderRange(0.5, 3).decimalPlaces(2).visible(() -> mediaBaseFinder.get() && mbStatusBox.get()).build());
+    private final Setting<Integer> mbBoxX = sgMb.add(new IntSetting.Builder().name("media-box-x").description("On-screen list position from the left of the screen.").defaultValue(4).min(0).max(3840).sliderRange(0, 800).visible(() -> mediaBaseFinder.get() && mbStatusBox.get()).build());
+    private final Setting<Integer> mbBoxY = sgMb.add(new IntSetting.Builder().name("media-box-y").description("On-screen list position from the top of the screen.").defaultValue(240).min(0).max(2160).sliderRange(0, 600).visible(() -> mediaBaseFinder.get() && mbStatusBox.get()).build());
+
+    private final MediaBaseFinder media = new MediaBaseFinder();
+
+    @EventHandler
+    private void onMediaTick(TickEvent.Post event) {
+        if (mediaBaseFinder.get()) media.onTick();
+    }
+
+    @EventHandler
+    private void onMediaSend(PacketEvent.Send event) {
+        if (mediaBaseFinder.get()) media.onPacketSend(event);
+    }
+
+    @EventHandler
+    private void onMediaReceive(PacketEvent.Receive event) {
+        if (mediaBaseFinder.get()) media.onPacketReceiveNetty(event);
+    }
+
+    @EventHandler
+    private void onMediaRender(Render2DEvent event) {
+        if (mediaBaseFinder.get()) media.onRender2D(event);
+    }
+
     private final StaffLive live = new StaffLive();
     private boolean liveWasOn;
 
@@ -1316,6 +1355,288 @@ public class StaffDetector extends Module {
         }
         private record Stream(boolean live, String title, String link, String nick, long started) {
             static final StaffLive.Stream OFFLINE = new StaffLive.Stream(false, null, null, null, 0L);
+        }
+    }
+
+    /** Media base finder: the old client's media base finder. After /rtp, says which DonutSMP media are on the goliath you land on, which is where their base most likely is, and keeps a small list on screen. */
+    private final class MediaBaseFinder {
+        private static final Logger LOGGER = LoggerFactory.getLogger("Shama");
+        private static final String MEDIA_PREFIX = "\ud83d\udcf9";
+        private static final String MEDIA_TEAM = "09-";
+        private static final int SETTLE_TICKS = 60;
+        private static final int SCAN_TICKS = 10;
+        private static final int MAX_LISTED = 8;
+        private static final long RTP_WINDOW_NANOS = 60000000000L;
+
+
+
+        private final ShardTracker shard = new ShardTracker();
+        private final ScreenText screenText = new ScreenText(16733695, 3.0F);
+        private final Queue<UUID> modeUpdates = new ConcurrentLinkedQueue<>();
+        private final Set<String> proven = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        private Set<String> here = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        private String goliath = "—";
+        private int settle;
+        private int ticks;
+        private boolean reported;
+        private boolean afterRtp;
+        private volatile long rtpAt;
+
+
+            void onEnable() {
+            this.arrive(MinecraftClient.getInstance());
+        }
+
+            void onDisable() {
+            this.shard.clear();
+            this.modeUpdates.clear();
+            this.proven.clear();
+            this.here = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        }
+
+        private void arrive(MinecraftClient mc) {
+            this.modeUpdates.clear();
+            this.proven.clear();
+            this.here = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            this.settle = 60;
+            this.reported = false;
+            this.goliath = label(mc);
+            long sent = this.rtpAt;
+            this.afterRtp = sent != 0L && System.nanoTime() - sent < 60000000000L;
+        }
+        void onPacketSend(meteordevelopment.meteorclient.events.packets.PacketEvent.Send event) {
+            String command = event.packet instanceof CommandExecutionC2SPacket plain
+                ? plain.comp_808()
+                : (event.packet instanceof ChatCommandSignedC2SPacket signed ? signed.comp_2532() : null);
+            if (command != null) {
+                String text = command.trim().toLowerCase(Locale.ROOT);
+                if (text.equals("rtp") || text.startsWith("rtp ")) {
+                    this.rtpAt = System.nanoTime();
+                }
+            }
+        }
+        void onTick() {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            ClientPlayNetworkHandler connection = mc.getNetworkHandler();
+            ClientPlayerEntity player = mc.player;
+            if (connection != null && player != null && mc.world != null) {
+                if (this.shard.moved(mc)) {
+                    this.arrive(mc);
+                }
+
+                this.drainModeUpdates(connection);
+                if (this.settle > 0) {
+                    this.settle--;
+                } else if (!this.reported || ++this.ticks % 10 == 0) {
+                    Set<String> found = this.scan(mc, connection, player);
+                    this.goliath = label(mc);
+                    if (!this.reported) {
+                        this.reported = true;
+                        this.here = found;
+                        this.report(found);
+                    } else {
+                        List<String> arrived = new ArrayList<>();
+
+                        for (String name : found) {
+                            if (!this.here.contains(name)) {
+                                arrived.add(name);
+                            }
+                        }
+
+                        this.here = found;
+                        if (!arrived.isEmpty()) {
+                            this.announce(arrived, found.size(), false);
+                        }
+                    }
+                }
+            } else {
+                this.shard.clear();
+            }
+        }
+
+        private Set<String> scan(MinecraftClient mc, ClientPlayNetworkHandler connection, ClientPlayerEntity player) {
+            Set<String> found = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            String self = player.getGameProfile().name();
+
+            for (Team team : mc.world.getScoreboard().getTeams()) {
+                if (isMedia(team)) {
+                    for (String member : team.getPlayerList()) {
+                        if (!member.equalsIgnoreCase(self) && (connection.getPlayerListEntry(member) == null || this.proven.contains(member))) {
+                            found.add(member);
+                        }
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        private static boolean isMedia(Team team) {
+            return team.getName().startsWith("09-") || team.getPrefix().getString().contains("\ud83d\udcf9");
+        }
+        void onPacketReceiveNetty(meteordevelopment.meteorclient.events.packets.PacketEvent.Receive event) {
+            this.collect(event.packet);
+        }
+
+        private void collect(Packet<?> packet) {
+            if (!(packet instanceof BundleS2CPacket bundle)) {
+                if (packet instanceof PlayerListS2CPacket info) {
+                    if (info.getActions().contains(Action.UPDATE_GAME_MODE) && !info.getActions().contains(Action.ADD_PLAYER)) {
+                        for (PlayerListS2CPacket.Entry entry : info.getEntries()) {
+                            if (entry != null && entry.comp_1106() != null) {
+                                this.modeUpdates.offer(entry.comp_1106());
+                            }
+                        }
+                    }
+                }
+            } else {
+                for (Packet<?> inner : bundle.getPackets()) {
+                    this.collect(inner);
+                }
+            }
+        }
+
+        private void drainModeUpdates(ClientPlayNetworkHandler connection) {
+            UUID id;
+            while ((id = this.modeUpdates.poll()) != null) {
+                PlayerListEntry info = connection.getPlayerListEntry(id);
+                if (info != null && info.getScoreboardTeam() != null && isMedia(info.getScoreboardTeam())) {
+                    String name = info.getProfile().name();
+                    if (this.proven.add(name)) {
+                        LOGGER.info("[Media Base Finder] game mode update places {} on {}", name, this.goliath);
+                    }
+                }
+            }
+        }
+
+        private void report(Set<String> found) {
+            this.rtpAt = 0L;
+            LOGGER.info("[Media Base Finder] {}: {} media {}", new Object[]{this.goliath, found.size(), found});
+            if (found.isEmpty()) {
+                if (mbReportEmpty.get()) {
+                    ModuleChat.send(StaffDetector.this, ModuleChat.body().text("No media on ").name(this.goliath).text("."));
+                }
+            } else {
+                this.announce(new ArrayList<>(found), found.size(), true);
+            }
+        }
+
+        private void announce(List<String> names, int total, boolean summary) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            String list = names(names);
+            String area = area(mc);
+            String bases = total + (total == 1 ? " media base" : " media bases") + (area == null ? "" : " within " + area + " blocks");
+            if (summary) {
+                ModuleChat.send(StaffDetector.this, ModuleChat.body().text(bases + " on ").name(this.goliath).text(": ").name(list));
+            } else {
+                ModuleChat.send(StaffDetector.this, ModuleChat.body().name(list).text(" joined ").name(this.goliath).text(", now " + bases + "."));
+                LOGGER.info("[Media Base Finder] {} joined {}, now {}", new Object[]{list, this.goliath, total});
+            }
+
+            if (summary) {
+                LOGGER.info("[Media Base Finder] screen text: afterRtp={} notifications={}", this.afterRtp, StaffDetector.this.chatFeedback);
+            }
+
+            if (summary && this.afterRtp && StaffDetector.this.chatFeedback) {
+                this.screenText.show(total + (total == 1 ? " Media Base" : " Media Bases"), area == null ? "on this goliath" : "within " + area + " blocks");
+                mc.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.BLOCK_NOTE_BLOCK_PLING, 1.4F));
+            }
+        }
+
+        private static String area(MinecraftClient mc) {
+            if (mc.player != null && mc.world != null && mc.world.getRegistryKey() == World.OVERWORLD) {
+                DonutGoliaths.Goliath at = DonutGoliaths.at(mc.player.getX(), mc.player.getZ());
+                if (at == null) {
+                    return null;
+                } else {
+                    int[] c = DonutGoliaths.CELLS[at.region()][at.index()];
+                    String w = blocks(c[2] - c[0]);
+                    String l = blocks(c[3] - c[1]);
+                    return w.equals(l) ? w : w + " × " + l;
+                }
+            } else {
+                return null;
+            }
+        }
+
+        private static String blocks(int squares) {
+            int value = squares * 12500;
+            return value % 1000 == 0 ? value / 1000 + "k" : String.format(Locale.ROOT, "%.1fk", value / 1000.0);
+        }
+
+        private static String names(List<String> names) {
+            StringBuilder out = new StringBuilder();
+            int shown = Math.min(names.size(), 8);
+
+            for (int i = 0; i < shown; i++) {
+                out.append(i == 0 ? "" : ", ").append(NameFilter.apply(names.get(i)));
+            }
+
+            if (names.size() > shown) {
+                out.append(" +").append(names.size() - shown);
+            }
+
+            return out.toString();
+        }
+
+        private static String label(MinecraftClient mc) {
+            if (mc.player != null && mc.world != null && mc.world.getRegistryKey() == World.OVERWORLD) {
+                DonutGoliaths.Goliath at = DonutGoliaths.at(mc.player.getX(), mc.player.getZ());
+                return at == null ? "Off the map" : at.label();
+            } else {
+                return "—";
+            }
+        }
+        void onRender2D(Render2DEvent event) {
+            this.screenText.render(event.drawContext);
+            if (mbStatusBox.get() && MinecraftClient.getInstance().player != null) {
+                this.drawStatusBox();
+            }
+        }
+
+        /** The old client's status box, drawn with Meteor's renderer: a title and the media on your goliath. */
+        private void drawStatusBox() {
+            List<String> lines = new ArrayList<>();
+            List<Color> colors = new ArrayList<>();
+            if (this.settle > 0) {
+                lines.add("Checking…");
+                colors.add(new Color(255, 179, 64, 255));
+            } else if (this.here.isEmpty()) {
+                lines.add("None here");
+                colors.add(new Color(163, 163, 171, 255));
+            } else {
+                int shown = 0;
+
+                for (String name : this.here) {
+                    if (shown++ == 8) {
+                        lines.add("+" + (this.here.size() - 8) + " more");
+                        colors.add(new Color(163, 163, 171, 255));
+                        break;
+                    }
+
+                    lines.add(NameFilter.apply(name));
+                    colors.add(new Color(255, 255, 255, 255));
+                }
+            }
+
+            String title = this.here.size() > 1 ? "MEDIA BASES ON YOUR GOLIATH" : "MEDIA BASE ON YOUR GOLIATH";
+            String sub = this.goliath;
+            var text = meteordevelopment.meteorclient.renderer.text.TextRenderer.get();
+            double scale = mbScale.get();
+            double lineH = (text.getHeight() + 1) * scale;
+            double w = Math.max(text.getWidth(title), text.getWidth(sub)) * scale;
+            for (String l : lines) w = Math.max(w, text.getWidth(l) * scale + 8);
+            double x = mbBoxX.get(), y = mbBoxY.get();
+            Renderer2D.COLOR.begin();
+            Renderer2D.COLOR.quad(x - 3, y - 3, w + 8, lineH * (lines.size() + 2) + 6, new Color(0, 0, 0, 140));
+            Renderer2D.COLOR.render();
+            text.begin(scale, false, true);
+            text.render(title, x, y, new Color(255, 85, 255, 255));
+            text.render(sub, x, y + lineH, new Color(163, 163, 171, 255));
+            for (int i = 0; i < lines.size(); i++) {
+                text.render(lines.get(i), x, y + lineH * (i + 2), colors.get(i));
+            }
+            text.end();
         }
     }
 }
