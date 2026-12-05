@@ -44,6 +44,25 @@ import net.minecraft.text.StringVisitable;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import net.minecraft.text.TextVisitFactory;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.client.texture.PlayerSkinTextureDownloader;
+import net.minecraft.entity.player.PlayerSkinType;
+import net.minecraft.entity.player.SkinTextures;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.AssetInfo.TextureAsset;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,6 +73,7 @@ import org.slf4j.LoggerFactory;
  * the server and nothing changes what anyone else sees: the pay command is stopped before it leaves,
  * and the sidebar is drawn by this addon rather than coming from the server. It is for screenshots
  * and winding people up, not for getting anything out of the server.
+ * Skin change (from the old client) swaps the skin you see on yourself and on other players, on your screen only.
  */
 public class FakeVisuals extends Module {
     private final SettingGroup sgPay = settings.createGroup("Fake Pay");
@@ -116,6 +136,11 @@ public class FakeVisuals extends Module {
     private final Setting<String> fsPlaytime = sgStats.add(new StringSetting.Builder().name("fake-playtime").description("Playtime to show. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
     private final Setting<String> fsTeam = sgStats.add(new StringSetting.Builder().name("fake-team").description("Team to show. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
 
+    private final SettingGroup sgSc = settings.createGroup("Skin change");
+    private final Setting<Boolean> skinChange = sgSc.add(new BoolSetting.Builder().name("skin-change").description("Wear any player's skin on your own screen: one name for yourself (including your first-person arm) and one for everyone else. Skins are fetched from Mojang by name; nobody else sees the change.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.skins.onEnable(); else this.skins.onDisable(); } }).build());
+    private final Setting<String> scSelfPlayerSetting = sgSc.add(new StringSetting.Builder().name("skin-self-player").description("Player whose skin you wear. Blank keeps your own.").defaultValue("").visible(skinChange::get).build());
+    private final Setting<String> scOthersPlayerSetting = sgSc.add(new StringSetting.Builder().name("skin-others-player").description("Player whose skin everyone else wears on your screen. Blank keeps theirs.").defaultValue("").visible(skinChange::get).build());
+
     private Setting<String> statSetting(String name) {
         return switch (name) {
             case "Money" -> fsMoney;
@@ -128,10 +153,11 @@ public class FakeVisuals extends Module {
     }
 
     private final FakeStatsEngine stats = new FakeStatsEngine();
+    private final SkinChange skins = new SkinChange();
 
     public FakeVisuals() {
         super(shama.addon.ShamaAddon.MISC, "fake-visuals++",
-            "Client-side fakes for screenshots — a pay receipt that never sends, and a sidebar of your own invention.");
+            "Client-side fakes for screenshots — a pay receipt that never sends, a sidebar of your own invention, fake stats and anyone's skin.");
     }
 
     @EventHandler
@@ -192,11 +218,24 @@ public class FakeVisuals extends Module {
     @Override
     public void onActivate() {
         if (fakeStats.get()) stats.onEnable();
+        if (skinChange.get()) skins.onEnable();
     }
 
     @Override
     public void onDeactivate() {
         stats.onDisable();
+        skins.onDisable();
+    }
+
+    @EventHandler
+    private void onSkinChangeTick(TickEvent.Post event) {
+        if (skinChange.get()) skins.reloadIfChanged();
+    }
+
+    /** The skin to draw for an entity: the skin change one while it is on, otherwise the original. Called from the render mixins. */
+    public static SkinTextures skinFor(int entityId, SkinTextures original) {
+        FakeVisuals m = meteordevelopment.meteorclient.systems.modules.Modules.get().get(FakeVisuals.class);
+        return m != null && m.isActive() && m.skinChange.get() ? m.skins.skinFor(entityId, original) : original;
     }
 
     @EventHandler
@@ -877,6 +916,239 @@ public class FakeVisuals extends Module {
         private record Hit(FakeStatsEngine.Stat stat, boolean inNumber, int start, int end) {
         }
         private record Stat(Setting<String> value, String... markers) {
+        }
+    }
+
+    /** Skin change: the old client's skin change. Wear any player's skin on your own screen, on yourself, on everyone else, or both; your first-person arm uses it too. */
+    private final class SkinChange {
+        private volatile SkinChange.CustomSkin selfSkin;
+        private volatile SkinChange.CustomSkin othersSkin;
+        private String loadedSelfName = "";
+        private String loadedOthersName = "";
+        private boolean selfLoading;
+        private boolean othersLoading;
+        private final SkinChange.SwapCache selfSwaps = new SkinChange.SwapCache();
+        private final SkinChange.SwapCache othersSwaps = new SkinChange.SwapCache();
+
+
+            void onEnable() {
+            this.reloadIfChanged();
+        }
+
+            void onDisable() {
+            this.selfSkin = null;
+            this.othersSkin = null;
+            this.loadedSelfName = "";
+            this.loadedOthersName = "";
+            this.selfSwaps.clear();
+            this.othersSwaps.clear();
+        }
+
+        private void reloadIfChanged() {
+            String selfName = scSelfPlayerSetting.get().trim();
+            String othersName = scOthersPlayerSetting.get().trim();
+            if (!selfName.equals(this.loadedSelfName)) {
+                this.selfSkin = null;
+                if (selfName.isEmpty()) {
+                    this.loadedSelfName = "";
+                } else if (!this.selfLoading) {
+                    this.loadedSelfName = selfName;
+                    this.selfLoading = true;
+                    this.loadFromUsername(selfName, true);
+                }
+            }
+
+            if (!othersName.equals(this.loadedOthersName)) {
+                this.othersSkin = null;
+                if (othersName.isEmpty()) {
+                    this.loadedOthersName = "";
+                } else if (!this.othersLoading) {
+                    this.loadedOthersName = othersName;
+                    this.othersLoading = true;
+                    this.loadFromUsername(othersName, false);
+                }
+            }
+        }
+
+        private void loadFromUsername(String username, boolean isSelf) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            CompletableFuture.runAsync(
+                () -> {
+                    try {
+                        String uuid = fetchUUID(username);
+                        if (uuid == null) {
+                            mc.execute(() -> this.finishLoad(username, isSelf, null));
+                            return;
+                        }
+
+                        SkinChange.SkinSource skin = fetchSkin(uuid);
+                        if (skin == null) {
+                            mc.execute(() -> this.finishLoad(username, isSelf, null));
+                            return;
+                        }
+
+                        Identifier id = isSelf ? Identifier.of("shama-addon", "skin/self") : Identifier.of("shama-addon", "skin/others");
+                        Path cacheDir = mc.runDirectory.toPath().resolve("cache/shama_skins");
+
+                        try {
+                            Files.createDirectories(cacheDir);
+                        } catch (IOException var9) {
+                        }
+
+                        Path cachePath = cacheDir.resolve((isSelf ? "self_" : "others_") + uuid + ".png");
+                        registerSkin(id, cachePath, skin.url())
+                            .whenCompleteAsync(
+                                (texture, error) -> this.finishLoad(
+                                    username, isSelf, texture == null ? null : new SkinChange.CustomSkin(texture, skin.model())
+                                ),
+                                mc
+                            );
+                    } catch (Exception var10) {
+                        mc.execute(() -> this.finishLoad(username, isSelf, null));
+                    }
+                }
+            );
+        }
+
+        private void finishLoad(String username, boolean isSelf, SkinChange.CustomSkin loaded) {
+            if (isSelf) {
+                this.selfLoading = false;
+            } else {
+                this.othersLoading = false;
+            }
+
+            if ((isActive() && skinChange.get())) {
+                String current = (isSelf ? scSelfPlayerSetting : scOthersPlayerSetting).get().trim();
+                if (loaded != null && username.equals(current) && username.equals(isSelf ? this.loadedSelfName : this.loadedOthersName)) {
+                    if (isSelf) {
+                        this.selfSkin = loaded;
+                    } else {
+                        this.othersSkin = loaded;
+                    }
+                }
+
+                this.reloadIfChanged();
+            }
+        }
+
+        private static CompletableFuture<TextureAsset> registerSkin(Identifier id, Path cachePath, String url) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            PlayerSkinTextureDownloader downloader = new PlayerSkinTextureDownloader(mc.getNetworkProxy(), mc.getTextureManager(), mc);
+            return downloader.downloadAndRegisterTexture(id, cachePath, url, true);
+        }
+
+        private static String fetchUUID(String username) throws Exception {
+            HttpURLConnection conn = openGet("https://api.mojang.com/users/profiles/minecraft/" + username);
+            int status = conn.getResponseCode();
+            if (status != 204 && status != 404) {
+                String var7;
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                    StringBuilder sb = new StringBuilder();
+
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+
+                    JsonObject obj = JsonParser.parseString(sb.toString()).getAsJsonObject();
+                    var7 = obj.get("id").getAsString();
+                }
+
+                return var7;
+            } else {
+                return null;
+            }
+        }
+
+        private static SkinChange.SkinSource fetchSkin(String uuid) throws Exception {
+            HttpURLConnection conn = openGet("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid + "?unsigned=false");
+            if (conn.getResponseCode() != 200) {
+                return null;
+            } else {
+                String json;
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                    StringBuilder sb = new StringBuilder();
+
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+
+                    json = sb.toString();
+                }
+
+                JsonObject profile = JsonParser.parseString(json).getAsJsonObject();
+
+                for (JsonElement elem : profile.getAsJsonArray("properties")) {
+                    JsonObject prop = elem.getAsJsonObject();
+                    if ("textures".equals(prop.get("name").getAsString())) {
+                        String decoded = new String(Base64.getDecoder().decode(prop.get("value").getAsString()));
+                        JsonObject textures = JsonParser.parseString(decoded).getAsJsonObject().getAsJsonObject("textures");
+                        if (!textures.has("SKIN")) {
+                            return null;
+                        }
+
+                        JsonObject skin = textures.getAsJsonObject("SKIN");
+                        JsonObject metadata = skin.has("metadata") ? skin.getAsJsonObject("metadata") : null;
+                        String model = metadata != null && metadata.has("model") ? metadata.get("model").getAsString() : null;
+                        return new SkinChange.SkinSource(skin.get("url").getAsString(), PlayerSkinType.byModelMetadata(model));
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        private static HttpURLConnection openGet(String url) throws Exception {
+            HttpURLConnection conn = (HttpURLConnection)URI.create(url).toURL().openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setRequestProperty("User-Agent", "Shama/1.0");
+            return conn;
+        }
+
+        public SkinTextures skinFor(int entityId, SkinTextures original) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            return this.skinFor(mc.player != null && entityId == mc.player.getId(), original);
+        }
+
+        public SkinTextures skinFor(UUID profileId, SkinTextures original) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            return this.skinFor(mc.player != null && mc.player.getUuid().equals(profileId), original);
+        }
+
+        private SkinTextures skinFor(boolean isSelf, SkinTextures original) {
+            SkinChange.CustomSkin custom = isSelf ? this.selfSkin : this.othersSkin;
+            return custom == null ? original : (isSelf ? this.selfSwaps : this.othersSwaps).swap(original, custom);
+        }
+        private record CustomSkin(TextureAsset body, PlayerSkinType model) {
+        }
+        private record SkinSource(String url, PlayerSkinType model) {
+        }
+        private static final class SwapCache {
+            private static final int MAX = 256;
+            private final Map<SkinTextures, SkinTextures> swapped = new IdentityHashMap<>();
+            private SkinChange.CustomSkin wearing;
+
+            SkinTextures swap(SkinTextures original, SkinChange.CustomSkin custom) {
+                if (custom != this.wearing || this.swapped.size() >= 256) {
+                    this.swapped.clear();
+                    this.wearing = custom;
+                }
+
+                SkinTextures skin = this.swapped.get(original);
+                if (skin == null) {
+                    skin = new SkinTextures(custom.body(), original.comp_1627(), original.comp_1628(), custom.model(), original.comp_1630());
+                    this.swapped.put(original, skin);
+                }
+
+                return skin;
+            }
+
+            void clear() {
+                this.swapped.clear();
+                this.wearing = null;
+            }
         }
     }
 }

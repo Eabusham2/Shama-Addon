@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
   "client": [
+    "AccessorAntiGhostClientWorld",
     "AccessorBoatFlyServerboundMoveVehiclePacket",
     "AccessorCombatMinecraft",
     "AccessorHandItemLayer",
@@ -14,6 +15,7 @@
     "AccessorMouseHandler",
     "AccessorMovementClientInput",
     "AccessorOrderDialogScreen",
+    "AccessorSkinChangeEntityRenderManager",
     "AccessorTriggerbotKeyMapping",
     "AttackCooldownMixin",
     "BangAnimCollisionMixin",

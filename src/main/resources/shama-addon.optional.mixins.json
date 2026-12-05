@@ -5,6 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
   "client": [
+    "AntiGhostBlockClientWorldMixin",
+    "AntiGhostBlockInteractionMixin",
     "BoatNoclipCollideMixin",
     "BoatNoclipEntityMoveMixin",
     "BoatNoclipOverlayMixin",
@@ -24,6 +26,8 @@
     "NoJumpDelayMixin",
     "PvpActionNoteMixin",
     "RenderTickCounterMixin",
+    "SkinChangeHeldItemMixin",
+    "SkinChangePlayerRendererMixin",
     "TranslationGuardAnvilScreenMixin",
     "TranslationGuardClientLanguageMixin",
     "TranslationGuardKeybindMixin",

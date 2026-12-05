@@ -61,6 +61,18 @@ public final class Knife {
                 EntityRenderManager dispatcher = mc.getEntityRenderDispatcher();
                 PlayerEntityRenderer<AbstractClientPlayerEntity> renderer = dispatcher.getPlayerRenderer(player);
                 SkinTextures skin = player.getSkin();
+                SkinTextures swapped = shama.addon.modules.FakeVisuals.skinFor(player.getId(), skin);
+                if (swapped != skin) {
+                    PlayerEntityRenderer<AbstractClientPlayerEntity> byModel = ((shama.addon.mixin.AccessorSkinChangeEntityRenderManager)dispatcher)
+                        .shama$skinChangePlayerRenderers()
+                        .get(swapped.comp_1629());
+                    if (byModel != null) {
+                        renderer = byModel;
+                    }
+
+                    skin = swapped;
+                }
+
                 return new FirstPersonArm.Arm(
                     renderer,
                     skin.comp_1626().comp_3627(),
