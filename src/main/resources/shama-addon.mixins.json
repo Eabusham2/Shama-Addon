@@ -9,6 +9,7 @@
     "AccessorBlockOverlayGameRenderer",
     "AccessorBoatFlyServerboundMoveVehiclePacket",
     "AccessorCombatMinecraft",
+    "AccessorFoglessGameRenderer",
     "AccessorHandItemLayer",
     "AccessorHandItemRenderState",
     "AccessorHandPlayerModel",

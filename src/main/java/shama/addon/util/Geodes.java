@@ -16,6 +16,14 @@ import net.minecraft.world.chunk.ChunkSection;
 import net.minecraft.world.chunk.WorldChunk;
 import net.minecraft.world.chunk.light.ChunkLightingView;
 import net.minecraft.world.dimension.DimensionTypes;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.BitSet;
+import java.util.Iterator;
+import net.minecraft.block.Block;
+import net.minecraft.network.packet.s2c.play.LightData;
+import net.minecraft.world.chunk.light.LightingProvider;
 
 /** Amethyst geode scanning from the old client, used by geode-finder++ amethyst bypass: the light-pattern reader for geodes hidden by anti-xray, the glow scan, and a loaded-chunk check. */
 public final class Geodes {
@@ -386,6 +394,491 @@ public final class Geodes {
 
         public static boolean isLoaded(ClientWorld level, int chunkX, int chunkZ) {
             return level.getChunkManager().isChunkLoaded(chunkX, chunkZ);
+        }
+    }
+
+    public static final class HiddenAmethyst {
+        private static final int TOP_SECTION = 2;
+        private static final int RING_LIGHT = 4;
+        private static final int CLUSTER_LIGHT = 5;
+        private static final int BRIGHT_NEIGHBOUR = 2;
+        private static final int UNKNOWN_BLOCKER = 15;
+        private static final Direction[] SIDES = Direction.values();
+        private static final BlockState VOID = Blocks.VOID_AIR.getDefaultState();
+
+        private HiddenAmethyst() {
+        }
+
+        public static HiddenAmethyst.Reading read(ClientWorld level, WorldChunk chunk, ServerBlockLight light, Boolean hiddenSolids) {
+            int minSection = chunk.getBottomSectionCoord();
+            int topSection = Math.min(2, chunk.getTopSectionCoord());
+            if (topSection < minSection) {
+                return HiddenAmethyst.Reading.NONE;
+            } else {
+                boolean[] own = geodeSections(chunk, minSection, topSection);
+                boolean found = false;
+
+                for (boolean section : own) {
+                    found |= section;
+                }
+
+                return !found ? HiddenAmethyst.Reading.NONE : new HiddenAmethyst.Scan(level, chunk, light, hiddenSolids).run(own, minSection, topSection);
+            }
+        }
+
+        private static boolean[] geodeSections(WorldChunk chunk, int minSection, int topSection) {
+            boolean[] out = new boolean[topSection - minSection + 1];
+            if (chunk == null) {
+                return out;
+            } else {
+                ChunkSection[] sections = chunk.getSectionArray();
+
+                for (int sectionY = minSection; sectionY <= topSection; sectionY++) {
+                    ChunkSection section = sections[chunk.sectionCoordToIndex(sectionY)];
+                    out[sectionY - minSection] = section != null && !section.isEmpty() && section.hasAny(HiddenAmethyst::isAmethyst);
+                }
+
+                return out;
+            }
+        }
+
+        private static boolean isLining(BlockState state) {
+            Block block = state.getBlock();
+            return block == Blocks.AMETHYST_BLOCK || block == Blocks.BUDDING_AMETHYST;
+        }
+
+        private static boolean isCrystal(BlockState state) {
+            Block block = state.getBlock();
+            return block == Blocks.SMALL_AMETHYST_BUD
+                || block == Blocks.MEDIUM_AMETHYST_BUD
+                || block == Blocks.LARGE_AMETHYST_BUD
+                || block == Blocks.AMETHYST_CLUSTER;
+        }
+
+        private static boolean isAmethyst(BlockState state) {
+            return isLining(state) || isCrystal(state);
+        }
+
+        private static boolean isOpen(BlockState state) {
+            return state.isAir() && state != VOID || state.isOf(Blocks.WATER);
+        }
+
+        private static boolean isGrowthLight(int light) {
+            return light == 1 || light == 2 || light == 4 || light == 5;
+        }
+        public record Reading(int buds, int clusters, int darkVotes, int glowVotes) {
+            public static final HiddenAmethyst.Reading NONE = new HiddenAmethyst.Reading(0, 0, 0, 0);
+        }
+        private static final class Scan {
+            private final WorldChunk[] chunks = new WorldChunk[9];
+            private final ServerBlockLight.Column[] columns = new ServerBlockLight.Column[9];
+            private final int chunkX;
+            private final int chunkZ;
+            private final ClientWorld level;
+            private final boolean solidsPass;
+            private final boolean solidRing;
+            private final Long2ByteOpenHashMap darkClusters = new Long2ByteOpenHashMap();
+
+            private Scan(ClientWorld level, WorldChunk chunk, ServerBlockLight light, Boolean hiddenSolids) {
+                this.level = level;
+                this.chunkX = chunk.getPos().x;
+                this.chunkZ = chunk.getPos().z;
+                this.solidsPass = Boolean.TRUE.equals(hiddenSolids);
+                this.solidRing = !Boolean.FALSE.equals(hiddenSolids);
+
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        int slot = (dx + 1) * 3 + dz + 1;
+                        this.chunks[slot] = dx == 0 && dz == 0 ? chunk : level.getChunkManager().getWorldChunk(this.chunkX + dx, this.chunkZ + dz, false);
+                        this.columns[slot] = light.column(level, this.chunkX + dx, this.chunkZ + dz);
+                    }
+                }
+
+                this.darkClusters.defaultReturnValue((byte)-1);
+            }
+
+            private HiddenAmethyst.Reading run(boolean[] own, int minSection, int topSection) {
+                boolean[][] sides = new boolean[][]{
+                    HiddenAmethyst.geodeSections(this.chunks[this.slot(1, 0)], minSection, topSection),
+                    HiddenAmethyst.geodeSections(this.chunks[this.slot(-1, 0)], minSection, topSection),
+                    HiddenAmethyst.geodeSections(this.chunks[this.slot(0, 1)], minSection, topSection),
+                    HiddenAmethyst.geodeSections(this.chunks[this.slot(0, -1)], minSection, topSection)
+                };
+                int buds = 0;
+                int clusters = 0;
+                int darkVotes = 0;
+                int glowVotes = 0;
+                int minX = this.chunkX << 4;
+                int minZ = this.chunkZ << 4;
+
+                for (int sectionY = minSection; sectionY <= topSection; sectionY++) {
+                    int index = sectionY - minSection;
+                    boolean near = own[index] || index > 0 && own[index - 1] || index + 1 < own.length && own[index + 1];
+
+                    for (boolean[] side : sides) {
+                        near |= side[index];
+                    }
+
+                    if (near) {
+                        int baseY = sectionY << 4;
+
+                        for (int y = baseY; y < baseY + 16; y++) {
+                            for (int z = minZ; z < minZ + 16; z++) {
+                                for (int x = minX; x < minX + 16; x++) {
+                                    BlockState state = this.state(x, y, z);
+                                    if (!HiddenAmethyst.isCrystal(state)) {
+                                        int value = this.light(x, y, z);
+                                        if (value == 0) {
+                                            if (this.brightestStored(x, y, z) >= 2 && this.darkCandidate(x, y, z, state)) {
+                                                if (this.darkNextToGlow(x, y, z, state)) {
+                                                    darkVotes++;
+                                                }
+
+                                                if (this.darkCluster(x, y, z)) {
+                                                    clusters++;
+                                                }
+                                            }
+                                        } else if (value >= 0
+                                            && this.passesLight(x, y, z, state, value)
+                                            && this.touchesLining(x, y, z)
+                                            && value >= this.brightestAround(x, y, z)
+                                            && (value != 4 || !this.besideDarkCluster(x, y, z) && (!this.solidRing || !this.besideDarkSolid(x, y, z)))
+                                            && HiddenAmethyst.isGrowthLight(value)
+                                            && this.fadesEvenly(x, y, z, value)) {
+                                            if (value == 5) {
+                                                glowVotes++;
+                                                clusters++;
+                                            } else {
+                                                buds++;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                return new HiddenAmethyst.Reading(buds, clusters, darkVotes, glowVotes);
+            }
+
+            private int slot(int dx, int dz) {
+                return (dx + 1) * 3 + dz + 1;
+            }
+
+            private int slotOf(int x, int z) {
+                int dx = (x >> 4) - this.chunkX;
+                int dz = (z >> 4) - this.chunkZ;
+                return dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1 ? this.slot(dx, dz) : -1;
+            }
+
+            private BlockState state(int x, int y, int z) {
+                if (this.level.isOutOfHeightLimit(y)) {
+                    return HiddenAmethyst.VOID;
+                } else {
+                    int slot = this.slotOf(x, z);
+                    if (slot < 0) {
+                        return this.level.getBlockState(new BlockPos(x, y, z));
+                    } else {
+                        WorldChunk chunk = this.chunks[slot];
+                        if (chunk == null) {
+                            return HiddenAmethyst.VOID;
+                        } else {
+                            ChunkSection section = chunk.getSectionArray()[chunk.getSectionIndex(y)];
+                            return section == null ? HiddenAmethyst.VOID : section.getBlockState(x & 15, y & 15, z & 15);
+                        }
+                    }
+                }
+            }
+
+            private int light(int x, int y, int z) {
+                int slot = this.slotOf(x, z);
+                ServerBlockLight.Column column = slot < 0 ? null : this.columns[slot];
+                return column == null ? -1 : column.get(x, y, z);
+            }
+
+            private boolean touchesLining(int x, int y, int z) {
+                for (Direction side : HiddenAmethyst.SIDES) {
+                    if (HiddenAmethyst.isLining(this.state(x + side.getOffsetX(), y + side.getOffsetY(), z + side.getOffsetZ()))) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private boolean hiddenSolid(int x, int y, int z, BlockState state) {
+                return state != HiddenAmethyst.VOID
+                    && !HiddenAmethyst.isOpen(state)
+                    && !HiddenAmethyst.isAmethyst(state)
+                    && state.getLuminance() == 0
+                    && this.touchesLining(x, y, z);
+            }
+
+            private boolean solidPasses(int x, int y, int z, BlockState state) {
+                return this.solidsPass && this.hiddenSolid(x, y, z, state);
+            }
+
+            private boolean passesLight(int x, int y, int z, BlockState state, int value) {
+                return HiddenAmethyst.isOpen(state) || value > 0 && this.solidPasses(x, y, z, state);
+            }
+
+            private boolean passesLight(int x, int y, int z) {
+                BlockState state = this.state(x, y, z);
+                return HiddenAmethyst.isOpen(state) || this.solidPasses(x, y, z, state) && this.light(x, y, z) > 0;
+            }
+
+            private boolean darkCandidate(int x, int y, int z, BlockState state) {
+                return (HiddenAmethyst.isOpen(state) || this.solidPasses(x, y, z, state)) && this.touchesLining(x, y, z);
+            }
+
+            private boolean darkNextToGlow(int x, int y, int z, BlockState state) {
+                if (HiddenAmethyst.isOpen(state) && this.light(x, y, z) == 0) {
+                    for (Direction side : HiddenAmethyst.SIDES) {
+                        int nx = x + side.getOffsetX();
+                        int ny = y + side.getOffsetY();
+                        int nz = z + side.getOffsetZ();
+                        if (this.passesLight(nx, ny, nz) && this.light(nx, ny, nz) >= 2) {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                } else {
+                    return false;
+                }
+            }
+
+            private boolean countsAsNeighbour(int x, int y, int z) {
+                return this.passesLight(x, y, z) && !this.darkNextToGlow(x, y, z, this.state(x, y, z));
+            }
+
+            private boolean darkCluster(int x, int y, int z) {
+                long key = BlockPos.asLong(x, y, z);
+                byte known = this.darkClusters.get(key);
+                if (known >= 0) {
+                    return known == 1;
+                } else {
+                    boolean cluster = false;
+                    BlockState state = this.state(x, y, z);
+                    if (this.light(x, y, z) == 0 && this.darkCandidate(x, y, z, state)) {
+                        int strong = 0;
+                        boolean weak = false;
+
+                        for (Direction side : HiddenAmethyst.SIDES) {
+                            int nx = x + side.getOffsetX();
+                            int ny = y + side.getOffsetY();
+                            int nz = z + side.getOffsetZ();
+                            if (this.countsAsNeighbour(nx, ny, nz)) {
+                                int around = this.light(nx, ny, nz);
+                                if (around != -1) {
+                                    if (around >= 4) {
+                                        strong++;
+                                    } else {
+                                        weak = true;
+                                    }
+                                }
+                            }
+                        }
+
+                        cluster = !weak && strong >= (HiddenAmethyst.isOpen(state) ? 1 : 2);
+                    }
+
+                    this.darkClusters.put(key, (byte)(cluster ? 1 : 0));
+                    return cluster;
+                }
+            }
+
+            private boolean besideDarkCluster(int x, int y, int z) {
+                for (Direction side : HiddenAmethyst.SIDES) {
+                    if (this.darkCluster(x + side.getOffsetX(), y + side.getOffsetY(), z + side.getOffsetZ())) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private boolean besideDarkSolid(int x, int y, int z) {
+                for (Direction side : HiddenAmethyst.SIDES) {
+                    int nx = x + side.getOffsetX();
+                    int ny = y + side.getOffsetY();
+                    int nz = z + side.getOffsetZ();
+                    if (this.light(nx, ny, nz) == 0 && this.hiddenSolid(nx, ny, nz, this.state(nx, ny, nz))) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private int seenLight(int x, int y, int z) {
+                int value = this.light(x, y, z);
+                if (value != -1) {
+                    return value;
+                } else {
+                    BlockState state = this.state(x, y, z);
+                    boolean blocks = state != HiddenAmethyst.VOID
+                        && !HiddenAmethyst.isOpen(state)
+                        && !this.solidPasses(x, y, z, state)
+                        && state.getLuminance() == 0;
+                    return blocks ? 0 : 15;
+                }
+            }
+
+            private int brightestStored(int x, int y, int z) {
+                int best = -1;
+
+                for (Direction side : HiddenAmethyst.SIDES) {
+                    best = Math.max(best, this.light(x + side.getOffsetX(), y + side.getOffsetY(), z + side.getOffsetZ()));
+                }
+
+                return best;
+            }
+
+            private int brightestAround(int x, int y, int z) {
+                int best = 0;
+
+                for (Direction side : HiddenAmethyst.SIDES) {
+                    best = Math.max(best, this.seenLight(x + side.getOffsetX(), y + side.getOffsetY(), z + side.getOffsetZ()));
+                }
+
+                return best;
+            }
+
+            private boolean fadesEvenly(int x, int y, int z, int value) {
+                for (Direction side : HiddenAmethyst.SIDES) {
+                    int nx = x + side.getOffsetX();
+                    int ny = y + side.getOffsetY();
+                    int nz = z + side.getOffsetZ();
+                    if (this.countsAsNeighbour(nx, ny, nz)) {
+                        int around = this.light(nx, ny, nz);
+                        if (around != -1 && around < value - 1) {
+                            return false;
+                        }
+                    }
+                }
+
+                return true;
+            }
+        }
+    }
+
+    public static final class ServerBlockLight {
+        public static final int UNKNOWN = -1;
+        public static final int TOP_SECTION = 3;
+        public static final int TOP_Y = 63;
+        private static final byte[] DARK = new byte[0];
+        private final Long2ObjectOpenHashMap<ServerBlockLight.Column> columns = new Long2ObjectOpenHashMap();
+
+        public void onChunk(ClientWorld level, int chunkX, int chunkZ, LightData data) {
+            this.columns.put(ChunkPos.toLong(chunkX, chunkZ), apply(level, null, data));
+        }
+
+        public void onLight(ClientWorld level, int chunkX, int chunkZ, LightData data) {
+            long key = ChunkPos.toLong(chunkX, chunkZ);
+            this.columns.put(key, apply(level, (ServerBlockLight.Column)this.columns.get(key), data));
+        }
+
+        public void onBlockChanged(BlockPos pos) {
+            if (pos.getY() <= 63) {
+                ServerBlockLight.Column column = (ServerBlockLight.Column)this.columns.get(ChunkPos.toLong(pos.getX() >> 4, pos.getZ() >> 4));
+                if (column != null) {
+                    if (column.touched == null) {
+                        column.touched = new LongOpenHashSet();
+                    }
+
+                    column.touched.add(pos.asLong());
+                }
+            }
+        }
+
+        public ServerBlockLight.Column column(ClientWorld level, int chunkX, int chunkZ) {
+            long key = ChunkPos.toLong(chunkX, chunkZ);
+            ServerBlockLight.Column column = (ServerBlockLight.Column)this.columns.get(key);
+            if (column == null && LevelUtil.isLoaded(level, chunkX, chunkZ)) {
+                column = fromClient(level, chunkX, chunkZ);
+                this.columns.put(key, column);
+            }
+
+            return column;
+        }
+
+        public void forgetUnloaded(ClientWorld level) {
+            this.columns.keySet().removeIf(key -> !LevelUtil.isLoaded(level, ChunkPos.getPackedX(key), ChunkPos.getPackedZ(key)));
+        }
+
+        public void clear() {
+            this.columns.clear();
+        }
+
+        private static ServerBlockLight.Column apply(ClientWorld level, ServerBlockLight.Column previous, LightData data) {
+            LightingProvider engine = level.getLightingProvider();
+            int minSection = engine.getBottomY();
+            int count = engine.getHeight();
+            byte[][] sections = previous != null && previous.minSection == minSection && previous.sections.length == count
+                ? (byte[][])previous.sections.clone()
+                : new byte[count][];
+            BitSet sent = data.getInitedBlock();
+            BitSet cleared = data.getUninitedBlock();
+            Iterator<byte[]> updates = data.getBlockNibbles().iterator();
+
+            for (int i = 0; i < count; i++) {
+                boolean kept = minSection + i <= 3;
+                if (sent.get(i)) {
+                    byte[] bytes = updates.hasNext() ? updates.next() : null;
+                    sections[i] = kept && bytes != null && bytes.length == 2048 ? (byte[])bytes.clone() : null;
+                } else if (cleared.get(i)) {
+                    sections[i] = kept ? DARK : null;
+                }
+            }
+
+            return new ServerBlockLight.Column(minSection, sections);
+        }
+
+        private static ServerBlockLight.Column fromClient(ClientWorld level, int chunkX, int chunkZ) {
+            LightingProvider engine = level.getLightingProvider();
+            ChunkLightingView listener = engine.get(LightType.BLOCK);
+            int minSection = engine.getBottomY();
+            byte[][] sections = new byte[engine.getHeight()][];
+
+            for (int i = 0; i < sections.length && minSection + i <= 3; i++) {
+                ChunkNibbleArray layer = listener.getLightSection(ChunkSectionPos.from(chunkX, minSection + i, chunkZ));
+                if (layer != null) {
+                    sections[i] = layer.isUninitialized() ? DARK : (byte[])layer.asByteArray().clone();
+                }
+            }
+
+            return new ServerBlockLight.Column(minSection, sections);
+        }
+        public static final class Column {
+            private final int minSection;
+            private final byte[][] sections;
+            private LongOpenHashSet touched;
+
+            private Column(int minSection, byte[][] sections) {
+                this.minSection = minSection;
+                this.sections = sections;
+            }
+
+            public int get(int x, int y, int z) {
+                int index = (y >> 4) - this.minSection;
+                if (index >= 0 && index < this.sections.length) {
+                    byte[] data = this.sections[index];
+                    if (data == null) {
+                        return -1;
+                    } else if (this.touched != null && this.touched.contains(BlockPos.asLong(x, y, z))) {
+                        return -1;
+                    } else if (data == ServerBlockLight.DARK) {
+                        return 0;
+                    } else {
+                        int cell = (y & 15) << 8 | (z & 15) << 4 | x & 15;
+                        return data[cell >> 1] >> ((cell & 1) << 2) & 15;
+                    }
+                } else {
+                    return -1;
+                }
+            }
         }
     }
 }
