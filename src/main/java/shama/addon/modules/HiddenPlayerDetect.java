@@ -137,6 +137,9 @@ public class HiddenPlayerDetect extends Module {
 
     private final SettingGroup sgAv = settings.createGroup("Anti vanish");
     private final Setting<Boolean> antiVanish = sgAv.add(new BoolSetting.Builder().name("anti-vanish").description("Work out which players are vanished on DonutSMP from tab-list changes, chat, sounds, block changes, particles and entity traces, and tell you who and why. Uses the DonutSMP staff list in staff-detector++ when it is on.").defaultValue(false).build());
+    private final Setting<Boolean> vanishList = sgAv.add(new BoolSetting.Builder().name("vanish-list").description("Show the old client's on-screen list of who is vanished and why: up to four rows, alerts in red.").defaultValue(true).visible(antiVanish::get).build());
+    private final Setting<Integer> vanishListX = sgAv.add(new IntSetting.Builder().name("vanish-list-x").description("List position from the left of the screen.").defaultValue(4).min(0).max(3840).sliderRange(0, 800).visible(() -> antiVanish.get() && vanishList.get()).build());
+    private final Setting<Integer> vanishListY = sgAv.add(new IntSetting.Builder().name("vanish-list-y").description("List position from the top of the screen.").defaultValue(40).min(0).max(2160).sliderRange(0, 600).visible(() -> antiVanish.get() && vanishList.get()).build());
 
     private final Setting<Boolean> countMismatch = sgVanish.add(new BoolSetting.Builder()
         .name("containers-opening")
@@ -2332,5 +2335,38 @@ public class HiddenPlayerDetect extends Module {
             PARTICLE,
             SOUND;
         }
+    }
+
+    // ------------------------------------------------------------------ anti vanish on-screen list (the old client's HUD panel)
+
+    @EventHandler
+    private void onVanishListRender(meteordevelopment.meteorclient.events.render.Render2DEvent event) {
+        if (!antiVanish.get() || !vanishList.get() || !AntiVanish.shouldShowHud()) return;
+        List<AntiVanish.HudEntry> entries = AntiVanish.hudEntries();
+        if (entries.isEmpty()) return;
+        var text = meteordevelopment.meteorclient.renderer.text.TextRenderer.get();
+        double lineH = text.getHeight() + 1;
+        double x = vanishListX.get();
+        double y = vanishListY.get();
+        double tagW = 0;
+        double valueW = 0;
+        for (AntiVanish.HudEntry entry : entries) {
+            tagW = Math.max(tagW, text.getWidth(AntiVanish.hudTag(entry)));
+            valueW = Math.max(valueW, text.getWidth(AntiVanish.hudValue(entry)));
+        }
+        double w = tagW + 8 + valueW;
+        meteordevelopment.meteorclient.renderer.Renderer2D.COLOR.begin();
+        meteordevelopment.meteorclient.renderer.Renderer2D.COLOR.quad(x - 3, y - 3, w + 6, lineH * entries.size() + 4, new meteordevelopment.meteorclient.utils.render.color.Color(0, 0, 0, 140));
+        meteordevelopment.meteorclient.renderer.Renderer2D.COLOR.render();
+        text.beginBig();
+        int i = 0;
+        for (AntiVanish.HudEntry entry : entries) {
+            String tag = AntiVanish.hudTag(entry);
+            boolean urgent = "ALERT".equals(tag) || "VANISH".equals(tag);
+            double rowY = y + lineH * i++;
+            text.render(tag, x, rowY, urgent ? new meteordevelopment.meteorclient.utils.render.color.Color(255, 85, 85, 255) : new meteordevelopment.meteorclient.utils.render.color.Color(170, 170, 170, 255));
+            text.render(AntiVanish.hudValue(entry), x + tagW + 8, rowY, new meteordevelopment.meteorclient.utils.render.color.Color(255, 255, 255, 255));
+        }
+        text.end();
     }
 }
