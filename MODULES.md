@@ -831,6 +831,12 @@ Spots players moving around underground where you can't see them, by picking up 
 
 - `anti-vanish` — *default `false`*  
   Work out which players are vanished on DonutSMP from tab-list changes, chat, sounds, block changes, particles and entity traces, and tell you who and why. Uses the DonutSMP staff list in staff-detector++ when it is on.
+- `vanish-list` — *default `true`, hidden until enabled*  
+  Show the old client's on-screen list of who is vanished and why: up to four rows, alerts in red.
+- `vanish-list-x` — *default `4`, hidden until enabled*  
+  List position from the left of the screen.
+- `vanish-list-y` — *default `40`, hidden until enabled*  
+  List position from the top of the screen.
 
 **Vanished Staff**
 
