@@ -224,6 +224,56 @@ public class AntiAntiEsp extends Module {
     private final Setting<Boolean> leakCustomTracerColor = sgLeak.add(new BoolSetting.Builder().name("leak-custom-tracer-color").description("Use one tracer colour instead of each box's colour.").defaultValue(false).visible(() -> leakEsp.get() && leakTracers.get()).build());
     private final Setting<SettingColor> leakTracerColor = sgLeak.add(new ColorSetting.Builder().name("leak-tracer-color").description("Tracer colour when the custom tracer colour is on.").defaultValue(new SettingColor(255, 255, 255, 255)).visible(() -> leakEsp.get() && leakTracers.get() && leakCustomTracerColor.get()).build());
 
+    private final SettingGroup sgStorage = settings.createGroup("Storage ESP bypass");
+    private final Setting<Boolean> storageEsp = sgStorage.add(new BoolSetting.Builder().name("storage-esp-bypass").description("The old client's Storage ESP Bypass: boxes chests, ender chests, shulker boxes, spawners, furnaces, barrels, enchanting tables and hoppers. It finds them from the block states in chunk data as well as from block entities, so storage the server strips the block entity from still shows, and it remembers each one in this dimension until the block is broken.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.storage.onEnable(); else this.storage.onDisable(); } }).build());
+    private final Setting<ShapeMode> storageShape = sgStorage.add(new EnumSetting.Builder<ShapeMode>().name("storage-shape-mode").description("Draw the storage boxes as lines, sides or both.").defaultValue(ShapeMode.Both).visible(storageEsp::get).build());
+    private final Setting<Double> storageFillAlpha = sgStorage.add(new DoubleSetting.Builder().name("storage-fill-alpha").description("How solid the box sides are, from 0 (clear) to 1 (solid).").defaultValue(0.25).range(0, 1).sliderRange(0, 1).decimalPlaces(2).visible(storageEsp::get).build());
+    private final Setting<Double> storageRange = sgStorage.add(new DoubleSetting.Builder().name("storage-range").description("Furthest storage block to draw, in blocks.").defaultValue(256).range(16, 2048).sliderRange(16, 512).visible(storageEsp::get).build());
+    private final Setting<Boolean> storageFade = sgStorage.add(new BoolSetting.Builder().name("storage-distance-fade").description("Fade boxes that are far away.").defaultValue(true).visible(storageEsp::get).build());
+    private final Setting<Boolean> storageTracers = sgStorage.add(new BoolSetting.Builder().name("storage-tracers").description("Allow tracers; pick which kinds get one below.").defaultValue(false).visible(storageEsp::get).build());
+    private final Setting<Boolean> stChestOn = sgStorage.add(new BoolSetting.Builder().name("storage-chests").description("Show chests and trapped chests.").defaultValue(true).visible(storageEsp::get).build());
+    private final Setting<SettingColor> stChestColor = sgStorage.add(new ColorSetting.Builder().name("storage-chest-color").description("Box colour for chests and trapped chests.").defaultValue(new SettingColor(156, 91, 0, 255)).visible(() -> storageEsp.get() && stChestOn.get()).build());
+    private final Setting<Boolean> stChestTracers = sgStorage.add(new BoolSetting.Builder().name("storage-chest-tracers").description("Draw a tracer to chests and trapped chests.").defaultValue(false).visible(() -> storageEsp.get() && storageTracers.get() && stChestOn.get()).build());
+    private final Setting<SettingColor> stChestTracerColor = sgStorage.add(new ColorSetting.Builder().name("storage-chest-tracer-color").description("Tracer colour for chests and trapped chests.").defaultValue(new SettingColor(156, 91, 0, 255)).visible(() -> storageEsp.get() && storageTracers.get() && stChestOn.get() && stChestTracers.get()).build());
+    private final StorageType stChest = new StorageType(stChestOn, stChestColor, stChestTracers, stChestTracerColor);
+    private final Setting<Boolean> stEnderChestOn = sgStorage.add(new BoolSetting.Builder().name("storage-ender-chests").description("Show ender chests.").defaultValue(true).visible(storageEsp::get).build());
+    private final Setting<SettingColor> stEnderChestColor = sgStorage.add(new ColorSetting.Builder().name("storage-ender-chest-color").description("Box colour for ender chests.").defaultValue(new SettingColor(117, 0, 255, 255)).visible(() -> storageEsp.get() && stEnderChestOn.get()).build());
+    private final Setting<Boolean> stEnderChestTracers = sgStorage.add(new BoolSetting.Builder().name("storage-ender-chest-tracers").description("Draw a tracer to ender chests.").defaultValue(false).visible(() -> storageEsp.get() && storageTracers.get() && stEnderChestOn.get()).build());
+    private final Setting<SettingColor> stEnderChestTracerColor = sgStorage.add(new ColorSetting.Builder().name("storage-ender-chest-tracer-color").description("Tracer colour for ender chests.").defaultValue(new SettingColor(117, 0, 255, 255)).visible(() -> storageEsp.get() && storageTracers.get() && stEnderChestOn.get() && stEnderChestTracers.get()).build());
+    private final StorageType stEnderChest = new StorageType(stEnderChestOn, stEnderChestColor, stEnderChestTracers, stEnderChestTracerColor);
+    private final Setting<Boolean> stShulkerOn = sgStorage.add(new BoolSetting.Builder().name("storage-shulker-boxes").description("Show shulker boxes.").defaultValue(true).visible(storageEsp::get).build());
+    private final Setting<SettingColor> stShulkerColor = sgStorage.add(new ColorSetting.Builder().name("storage-shulker-color").description("Box colour for shulker boxes.").defaultValue(new SettingColor(134, 0, 158, 255)).visible(() -> storageEsp.get() && stShulkerOn.get()).build());
+    private final Setting<Boolean> stShulkerTracers = sgStorage.add(new BoolSetting.Builder().name("storage-shulker-tracers").description("Draw a tracer to shulker boxes.").defaultValue(false).visible(() -> storageEsp.get() && storageTracers.get() && stShulkerOn.get()).build());
+    private final Setting<SettingColor> stShulkerTracerColor = sgStorage.add(new ColorSetting.Builder().name("storage-shulker-tracer-color").description("Tracer colour for shulker boxes.").defaultValue(new SettingColor(134, 0, 158, 255)).visible(() -> storageEsp.get() && storageTracers.get() && stShulkerOn.get() && stShulkerTracers.get()).build());
+    private final StorageType stShulker = new StorageType(stShulkerOn, stShulkerColor, stShulkerTracers, stShulkerTracerColor);
+    private final Setting<Boolean> stSpawnerOn = sgStorage.add(new BoolSetting.Builder().name("storage-spawners").description("Show spawners.").defaultValue(true).visible(storageEsp::get).build());
+    private final Setting<SettingColor> stSpawnerColor = sgStorage.add(new ColorSetting.Builder().name("storage-spawner-color").description("Box colour for spawners.").defaultValue(new SettingColor(138, 126, 166, 255)).visible(() -> storageEsp.get() && stSpawnerOn.get()).build());
+    private final Setting<Boolean> stSpawnerTracers = sgStorage.add(new BoolSetting.Builder().name("storage-spawner-tracers").description("Draw a tracer to spawners.").defaultValue(false).visible(() -> storageEsp.get() && storageTracers.get() && stSpawnerOn.get()).build());
+    private final Setting<SettingColor> stSpawnerTracerColor = sgStorage.add(new ColorSetting.Builder().name("storage-spawner-tracer-color").description("Tracer colour for spawners.").defaultValue(new SettingColor(138, 126, 166, 255)).visible(() -> storageEsp.get() && storageTracers.get() && stSpawnerOn.get() && stSpawnerTracers.get()).build());
+    private final StorageType stSpawner = new StorageType(stSpawnerOn, stSpawnerColor, stSpawnerTracers, stSpawnerTracerColor);
+    private final Setting<Boolean> stFurnaceOn = sgStorage.add(new BoolSetting.Builder().name("storage-furnaces").description("Show furnaces, blast furnaces and smokers.").defaultValue(false).visible(storageEsp::get).build());
+    private final Setting<SettingColor> stFurnaceColor = sgStorage.add(new ColorSetting.Builder().name("storage-furnace-color").description("Box colour for furnaces, blast furnaces and smokers.").defaultValue(new SettingColor(100, 100, 100, 255)).visible(() -> storageEsp.get() && stFurnaceOn.get()).build());
+    private final Setting<Boolean> stFurnaceTracers = sgStorage.add(new BoolSetting.Builder().name("storage-furnace-tracers").description("Draw a tracer to furnaces, blast furnaces and smokers.").defaultValue(false).visible(() -> storageEsp.get() && storageTracers.get() && stFurnaceOn.get()).build());
+    private final Setting<SettingColor> stFurnaceTracerColor = sgStorage.add(new ColorSetting.Builder().name("storage-furnace-tracer-color").description("Tracer colour for furnaces, blast furnaces and smokers.").defaultValue(new SettingColor(100, 100, 100, 255)).visible(() -> storageEsp.get() && storageTracers.get() && stFurnaceOn.get() && stFurnaceTracers.get()).build());
+    private final StorageType stFurnace = new StorageType(stFurnaceOn, stFurnaceColor, stFurnaceTracers, stFurnaceTracerColor);
+    private final Setting<Boolean> stBarrelOn = sgStorage.add(new BoolSetting.Builder().name("storage-barrels").description("Show barrels.").defaultValue(true).visible(storageEsp::get).build());
+    private final Setting<SettingColor> stBarrelColor = sgStorage.add(new ColorSetting.Builder().name("storage-barrel-color").description("Box colour for barrels.").defaultValue(new SettingColor(100, 75, 50, 255)).visible(() -> storageEsp.get() && stBarrelOn.get()).build());
+    private final Setting<Boolean> stBarrelTracers = sgStorage.add(new BoolSetting.Builder().name("storage-barrel-tracers").description("Draw a tracer to barrels.").defaultValue(false).visible(() -> storageEsp.get() && storageTracers.get() && stBarrelOn.get()).build());
+    private final Setting<SettingColor> stBarrelTracerColor = sgStorage.add(new ColorSetting.Builder().name("storage-barrel-tracer-color").description("Tracer colour for barrels.").defaultValue(new SettingColor(100, 75, 50, 255)).visible(() -> storageEsp.get() && storageTracers.get() && stBarrelOn.get() && stBarrelTracers.get()).build());
+    private final StorageType stBarrel = new StorageType(stBarrelOn, stBarrelColor, stBarrelTracers, stBarrelTracerColor);
+    private final Setting<Boolean> stEnchantingOn = sgStorage.add(new BoolSetting.Builder().name("storage-enchanting-tables").description("Show enchanting tables.").defaultValue(true).visible(storageEsp::get).build());
+    private final Setting<SettingColor> stEnchantingColor = sgStorage.add(new ColorSetting.Builder().name("storage-enchanting-color").description("Box colour for enchanting tables.").defaultValue(new SettingColor(200, 0, 0, 255)).visible(() -> storageEsp.get() && stEnchantingOn.get()).build());
+    private final Setting<Boolean> stEnchantingTracers = sgStorage.add(new BoolSetting.Builder().name("storage-enchanting-tracers").description("Draw a tracer to enchanting tables.").defaultValue(false).visible(() -> storageEsp.get() && storageTracers.get() && stEnchantingOn.get()).build());
+    private final Setting<SettingColor> stEnchantingTracerColor = sgStorage.add(new ColorSetting.Builder().name("storage-enchanting-tracer-color").description("Tracer colour for enchanting tables.").defaultValue(new SettingColor(200, 0, 0, 255)).visible(() -> storageEsp.get() && storageTracers.get() && stEnchantingOn.get() && stEnchantingTracers.get()).build());
+    private final StorageType stEnchanting = new StorageType(stEnchantingOn, stEnchantingColor, stEnchantingTracers, stEnchantingTracerColor);
+    private final Setting<Boolean> stHopperOn = sgStorage.add(new BoolSetting.Builder().name("storage-hoppers").description("Show hoppers.").defaultValue(false).visible(storageEsp::get).build());
+    private final Setting<SettingColor> stHopperColor = sgStorage.add(new ColorSetting.Builder().name("storage-hopper-color").description("Box colour for hoppers.").defaultValue(new SettingColor(80, 80, 80, 255)).visible(() -> storageEsp.get() && stHopperOn.get()).build());
+    private final Setting<Boolean> stHopperTracers = sgStorage.add(new BoolSetting.Builder().name("storage-hopper-tracers").description("Draw a tracer to hoppers.").defaultValue(false).visible(() -> storageEsp.get() && storageTracers.get() && stHopperOn.get()).build());
+    private final Setting<SettingColor> stHopperTracerColor = sgStorage.add(new ColorSetting.Builder().name("storage-hopper-tracer-color").description("Tracer colour for hoppers.").defaultValue(new SettingColor(80, 80, 80, 255)).visible(() -> storageEsp.get() && storageTracers.get() && stHopperOn.get() && stHopperTracers.get()).build());
+    private final StorageType stHopper = new StorageType(stHopperOn, stHopperColor, stHopperTracers, stHopperTracerColor);
+    private final StorageBypass storage = new StorageBypass();
+    private final Bridge.Inbox storagePackets = new Bridge.Inbox();
+
     private final LeakEsp leaks = new LeakEsp();
     private final Bridge.Inbox leakPackets = new Bridge.Inbox();
 
@@ -233,10 +283,10 @@ public class AntiAntiEsp extends Module {
     }
 
     @Override
-    public void onActivate() { found.clear(); announced.clear(); leakPackets.clear(); if (leakEsp.get()) leaks.onEnable(); }
+    public void onActivate() { found.clear(); announced.clear(); leakPackets.clear(); if (leakEsp.get()) leaks.onEnable(); storagePackets.clear(); if (storageEsp.get()) storage.onEnable(); }
 
     @Override
-    public void onDeactivate() { found.clear(); announced.clear(); leaks.onDisable(); leakPackets.clear(); }
+    public void onDeactivate() { found.clear(); announced.clear(); leaks.onDisable(); leakPackets.clear(); storage.onDisable(); storagePackets.clear(); }
 
     /** Amethyst always counts, matched with AmethystScan like every other module. */
     private boolean isAmethyst(BlockPos pos) {
@@ -434,6 +484,307 @@ public class AntiAntiEsp extends Module {
     @EventHandler
     private void onLeakRender(Render3DEvent event) {
         if (leakEsp.get()) leaks.onRender3D(event);
+    }
+
+    // ------------------------------------------------------------------ storage ESP bypass (the old client's Storage ESP Bypass)
+
+    @EventHandler
+    private void onStorageTick(TickEvent.Pre event) {
+        storagePackets.drain(packet -> {
+            if (storageEsp.get()) storage.onPacketApplied(packet);
+        });
+        if (storageEsp.get()) storage.onTick();
+    }
+
+    @EventHandler
+    private void onStoragePacket(PacketEvent.Receive event) {
+        if (!storageEsp.get()) return;
+        Packet<?> p = event.packet;
+        if (p instanceof net.minecraft.network.packet.s2c.play.ChunkDataS2CPacket || p instanceof BlockUpdateS2CPacket
+            || p instanceof ChunkDeltaUpdateS2CPacket || p instanceof BlockEntityUpdateS2CPacket
+            || p instanceof net.minecraft.network.packet.s2c.play.GameJoinS2CPacket) {
+            storagePackets.offer(p);
+        }
+    }
+
+    @EventHandler
+    private void onStorageChunk(meteordevelopment.meteorclient.events.world.ChunkDataEvent event) {
+        if (storageEsp.get() && event.chunk() != null) storage.chunkLoaded(event.chunk().getPos().toLong());
+    }
+
+    @EventHandler
+    private void onStorageBlock(meteordevelopment.meteorclient.events.world.BlockUpdateEvent event) {
+        if (storageEsp.get()) storage.blockUpdated(event.pos, event.newState);
+    }
+
+    @EventHandler
+    private void onStorageRender(Render3DEvent event) {
+        if (storageEsp.get()) storage.onRender3D(event);
+    }
+
+    /** One kind of storage block: whether it is shown, its colour, and its tracer. */
+    private final class StorageType {
+        final Setting<Boolean> enabled;
+        final Setting<SettingColor> color;
+        final Setting<Boolean> tracers;
+        final Setting<SettingColor> tracerColor;
+
+        StorageType(Setting<Boolean> enabled, Setting<SettingColor> color, Setting<Boolean> tracers, Setting<SettingColor> tracerColor) {
+            this.enabled = enabled;
+            this.color = color;
+            this.tracers = tracers;
+            this.tracerColor = tracerColor;
+        }
+    }
+
+    /**
+     * Storage ESP Bypass: finds storage from block states in chunk data, from the block entities chunk data lists, and
+     * from block entity updates, then keeps each find per dimension until a block update says it is gone.
+     */
+    private final class StorageBypass {
+        private final Map<net.minecraft.registry.RegistryKey<net.minecraft.world.World>, Long2ObjectOpenHashMap<StorageType>> detections = new java.util.HashMap<>();
+        private final java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<>();
+        private final java.util.Set<Long> queued = new java.util.HashSet<>();
+        private final java.util.concurrent.ConcurrentLinkedQueue<Long> loadedChunks = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+        private StorageType typeOf(Block block) {
+            if (block instanceof net.minecraft.block.ChestBlock) {
+                return stChest;
+            } else if (block instanceof net.minecraft.block.EnderChestBlock) {
+                return stEnderChest;
+            } else if (block instanceof net.minecraft.block.ShulkerBoxBlock) {
+                return stShulker;
+            } else if (block instanceof net.minecraft.block.SpawnerBlock) {
+                return stSpawner;
+            } else if (block instanceof net.minecraft.block.AbstractFurnaceBlock) {
+                return stFurnace;
+            } else if (block instanceof net.minecraft.block.BarrelBlock) {
+                return stBarrel;
+            } else if (block instanceof net.minecraft.block.EnchantingTableBlock) {
+                return stEnchanting;
+            } else {
+                return block instanceof net.minecraft.block.HopperBlock ? stHopper : null;
+            }
+        }
+
+        private StorageType typeOf(net.minecraft.block.entity.BlockEntityType<?> type) {
+            if (type == net.minecraft.block.entity.BlockEntityType.CHEST || type == net.minecraft.block.entity.BlockEntityType.TRAPPED_CHEST) {
+                return stChest;
+            } else if (type == net.minecraft.block.entity.BlockEntityType.ENDER_CHEST) {
+                return stEnderChest;
+            } else if (type == net.minecraft.block.entity.BlockEntityType.SHULKER_BOX) {
+                return stShulker;
+            } else if (type == net.minecraft.block.entity.BlockEntityType.MOB_SPAWNER) {
+                return stSpawner;
+            } else if (type == net.minecraft.block.entity.BlockEntityType.FURNACE || type == net.minecraft.block.entity.BlockEntityType.BLAST_FURNACE || type == net.minecraft.block.entity.BlockEntityType.SMOKER) {
+                return stFurnace;
+            } else if (type == net.minecraft.block.entity.BlockEntityType.BARREL) {
+                return stBarrel;
+            } else if (type == net.minecraft.block.entity.BlockEntityType.ENCHANTING_TABLE) {
+                return stEnchanting;
+            } else {
+                return type == net.minecraft.block.entity.BlockEntityType.HOPPER ? stHopper : null;
+            }
+        }
+
+        private StorageType typeOf(net.minecraft.block.entity.BlockEntityType<?> type, NbtCompound tag) {
+            StorageType known = this.typeOf(type);
+            if (known == null && tag != null) {
+                net.minecraft.util.Identifier id = tag.getString("id").map(net.minecraft.util.Identifier::tryParse).orElse(null);
+                return id == null ? null : this.typeOf(net.minecraft.registry.Registries.BLOCK_ENTITY_TYPE.get(id));
+            } else {
+                return known;
+            }
+        }
+
+        void onEnable() {
+            this.detections.clear();
+            this.queue.clear();
+            this.queued.clear();
+            this.loadedChunks.clear();
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.world != null && client.player != null) {
+                net.minecraft.util.math.ChunkPos center = client.player.getChunkPos();
+                int radius = client.options.getClampedViewDistance() + 1;
+                java.util.List<long[]> loaded = new java.util.ArrayList<>();
+
+                for (int x = center.x - radius; x <= center.x + radius; x++) {
+                    for (int z = center.z - radius; z <= center.z + radius; z++) {
+                        net.minecraft.world.chunk.WorldChunk chunk = client.world.getChunkManager().getWorldChunk(x, z);
+                        if (chunk != null) {
+                            this.scanBlockEntities(chunk);
+                            int dx = x - center.x;
+                            int dz = z - center.z;
+                            loaded.add(new long[]{net.minecraft.util.math.ChunkPos.toLong(x, z), (long) dx * dx + (long) dz * dz});
+                        }
+                    }
+                }
+
+                loaded.sort(java.util.Comparator.comparingLong(a -> a[1]));
+                for (long[] entry : loaded) this.enqueue(entry[0]);
+            }
+        }
+
+        void onDisable() {
+            this.detections.clear();
+            this.queue.clear();
+            this.queued.clear();
+            this.loadedChunks.clear();
+        }
+
+        void chunkLoaded(long chunkKey) {
+            this.loadedChunks.offer(chunkKey);
+        }
+
+        private void enqueue(long chunkKey) {
+            if (this.queued.add(chunkKey)) this.queue.add(chunkKey);
+        }
+
+        void onTick() {
+            MinecraftClient client = MinecraftClient.getInstance();
+            Long loaded;
+            while ((loaded = this.loadedChunks.poll()) != null) this.enqueue(loaded);
+            if (client.world == null || this.queue.isEmpty()) return;
+
+            boolean optimized = Performance.optimizationsEnabled();
+            long deadline = optimized
+                ? Performance.PerformanceBudget.acquire(Performance.scanBudgetNanos())
+                : System.nanoTime() + Performance.scanBudgetNanos();
+            long started = System.nanoTime();
+            try {
+                Long key;
+                while (System.nanoTime() < deadline && (key = this.queue.poll()) != null) {
+                    this.queued.remove(key);
+                    net.minecraft.world.chunk.WorldChunk chunk = client.world.getChunkManager().getWorldChunk(net.minecraft.util.math.ChunkPos.getPackedX(key), net.minecraft.util.math.ChunkPos.getPackedZ(key));
+                    if (chunk != null) this.scanStates(client, chunk);
+                }
+            } finally {
+                if (optimized) Performance.PerformanceBudget.record(started);
+            }
+        }
+
+        /** The chunk scanner part: every block state in the chunk, so storage shows even when its block entity was held back. */
+        private void scanStates(MinecraftClient client, net.minecraft.world.chunk.WorldChunk chunk) {
+            int minX = chunk.getPos().getStartX();
+            int minZ = chunk.getPos().getStartZ();
+            int minSection = client.world.getBottomSectionCoord();
+            net.minecraft.world.chunk.ChunkSection[] sections = chunk.getSectionArray();
+            BlockPos.Mutable at = new BlockPos.Mutable();
+
+            for (int si = 0; si < sections.length; si++) {
+                net.minecraft.world.chunk.ChunkSection section = sections[si];
+                if (section == null || section.isEmpty() || !section.hasAny(state -> this.typeOf(state.getBlock()) != null)) continue;
+                int baseY = (minSection + si) << 4;
+
+                for (int x = 0; x < 16; x++) {
+                    for (int z = 0; z < 16; z++) {
+                        for (int y = 0; y < 16; y++) {
+                            BlockState state = section.getBlockState(x, y, z);
+                            if (state.isAir()) continue;
+                            StorageType type = this.typeOf(state.getBlock());
+                            if (type != null) this.found(at.set(minX + x, baseY + y, minZ + z), type);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void scanBlockEntities(net.minecraft.world.chunk.WorldChunk chunk) {
+            for (net.minecraft.block.entity.BlockEntity blockEntity : chunk.getBlockEntities().values()) {
+                this.found(blockEntity.getPos(), this.typeOf(blockEntity.getType()));
+            }
+        }
+
+        private void found(BlockPos pos, StorageType type) {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (type != null && client.world != null) {
+                this.detections.computeIfAbsent(client.world.getRegistryKey(), k -> new Long2ObjectOpenHashMap<>()).put(pos.asLong(), type);
+            }
+        }
+
+        private void gone(BlockPos pos) {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.world != null) {
+                Long2ObjectOpenHashMap<StorageType> found = this.detections.get(client.world.getRegistryKey());
+                if (found != null) found.remove(pos.asLong());
+            }
+        }
+
+        private void blockChanged(BlockPos pos, BlockState state) {
+            StorageType type = this.typeOf(state.getBlock());
+            if (type != null) {
+                this.found(pos, type);
+            } else if (state.isAir()) {
+                this.gone(pos);
+            }
+        }
+
+        void blockUpdated(BlockPos pos, BlockState state) {
+            if (state == null) return;
+            this.blockChanged(pos.toImmutable(), state);
+        }
+
+        void onPacketApplied(Packet<?> packet) {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.world == null) return;
+            if (packet instanceof net.minecraft.network.packet.s2c.play.ChunkDataS2CPacket chunkData) {
+                chunkData.getChunkData()
+                    .getBlockEntities(chunkData.getChunkX(), chunkData.getChunkZ())
+                    .accept((pos, type, tag) -> this.found(pos, this.typeOf(type, tag)));
+                net.minecraft.world.chunk.WorldChunk chunk = client.world.getChunkManager().getWorldChunk(chunkData.getChunkX(), chunkData.getChunkZ());
+                if (chunk != null) this.scanBlockEntities(chunk);
+            } else if (packet instanceof BlockUpdateS2CPacket update) {
+                this.blockChanged(update.getPos(), update.getState());
+            } else if (packet instanceof ChunkDeltaUpdateS2CPacket delta) {
+                delta.visitUpdates((pos, state) -> this.blockChanged(pos.toImmutable(), state));
+            } else if (packet instanceof BlockEntityUpdateS2CPacket entity) {
+                this.found(entity.getPos(), this.typeOf(entity.getBlockEntityType(), entity.getNbt()));
+            } else if (packet instanceof net.minecraft.network.packet.s2c.play.GameJoinS2CPacket) {
+                this.detections.clear();
+                this.queue.clear();
+                this.queued.clear();
+            }
+        }
+
+        private float distanceFade(double dist) {
+            if (dist <= 64.0) {
+                return 1.0F;
+            } else {
+                float t = (float) Math.min(1.0, (dist - 64.0) / 192.0);
+                return 1.0F - 0.55F * t * t;
+            }
+        }
+
+        void onRender3D(Render3DEvent event) {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client.world == null || client.player == null) return;
+            Long2ObjectOpenHashMap<StorageType> found = this.detections.get(client.world.getRegistryKey());
+            if (found == null || found.isEmpty()) return;
+            Vec3d eye = client.player.getCameraPosVec(event.tickDelta);
+            double range = storageRange.get();
+            boolean fade = storageFade.get();
+            double fillAlpha = storageFillAlpha.get();
+            boolean tracers = storageTracers.get();
+            ShapeMode mode = storageShape.get();
+
+            for (Long2ObjectMap.Entry<StorageType> entry : found.long2ObjectEntrySet()) {
+                StorageType type = entry.getValue();
+                if (!type.enabled.get()) continue;
+                long key = entry.getLongKey();
+                int x = BlockPos.unpackLongX(key), y = BlockPos.unpackLongY(key), z = BlockPos.unpackLongZ(key);
+                double dist = eye.distanceTo(new Vec3d(x + 0.5, y + 0.5, z + 0.5));
+                if (dist > range) continue;
+                float alpha = fade ? this.distanceFade(dist) : 1.0F;
+                SettingColor c = type.color.get();
+                Color line = new Color(c.r, c.g, c.b, Math.round(c.a * alpha));
+                Color side = new Color(c.r, c.g, c.b, (int) Math.round(255 * fillAlpha * alpha));
+                event.renderer.box(x, y, z, x + 1, y + 1, z + 1, side, line, mode, 0);
+                if (tracers && type.tracers.get()) {
+                    SettingColor t = type.tracerColor.get();
+                    event.renderer.line(RenderUtils.center.x, RenderUtils.center.y, RenderUtils.center.z, x + 0.5, y + 0.5, z + 0.5, new Color(t.r, t.g, t.b, Math.round(t.a * alpha)));
+                }
+            }
+        }
     }
 
     /** Block entity debug, drawn with Meteor's renderer: boxes, tracers and a beam over spawners. */

@@ -44,6 +44,8 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import shama.addon.mixin.AccessorCombatMinecraft;
 import shama.addon.pvp.Pvp.ServerRotation;
+import shama.addon.pvp.Pvp;
+import shama.addon.pvp.PvpKit;
 
 /**
  * Combat Extras++ — small combat helpers in one module, each with its own on/off switch.
@@ -123,12 +125,22 @@ public class CombatExtras extends Module {
 
     private static volatile CombatExtras active;
     private final Triggerbot trigger = new Triggerbot();
+
+    private final SettingGroup sgAim = settings.createGroup("Aim assist");
+    private final Setting<Boolean> aimAssist = sgAim.add(new BoolSetting.Builder().name("aim-assist").description("The old client's aim assist: while you move the mouse, eases your crosshair onto the nearest enemy player in range at a slightly random pace. It only adds to your own mouse movement, never turns you against it, and stops while you mine or use an item.").defaultValue(false).onChanged(v -> { if (!v) this.assist.follow(null); }).build());
+    private final Setting<Double> aimRange = sgAim.add(new DoubleSetting.Builder().name("aim-range").description("How far away a player can be, in blocks.").defaultValue(4.0).range(3, 6).sliderRange(3, 6).decimalPlaces(1).visible(aimAssist::get).build());
+    private final Setting<Integer> aimFov = sgAim.add(new IntSetting.Builder().name("aim-fov").description("How wide a cone in front of you to pick players from, in degrees.").defaultValue(60).range(10, 180).sliderRange(10, 180).visible(aimAssist::get).build());
+    private final Setting<Integer> aimSpeed = sgAim.add(new IntSetting.Builder().name("aim-speed").description("Most it turns your view, in degrees per second.").defaultValue(60).range(10, 180).sliderRange(10, 180).visible(aimAssist::get).build());
+    private final Setting<Boolean> aimWeaponsOnly = sgAim.add(new BoolSetting.Builder().name("aim-weapons-only").description("Only help while holding a sword, axe, mace or other melee weapon.").defaultValue(true).visible(aimAssist::get).build());
+    private final Setting<Boolean> aimVertical = sgAim.add(new BoolSetting.Builder().name("aim-vertical").description("Also ease your view up and down, not only side to side.").defaultValue(true).visible(aimAssist::get).build());
+
+    private final AimAssist assist = new AimAssist();
     private final FriendGuard guard = new FriendGuard();
     private final JumpReset jump = new JumpReset();
     private final KnockbackDelay kb = new KnockbackDelay();
     private final WTap tap = new WTap();
 
-    public CombatExtras() { super(shama.addon.ShamaAddon.COMBAT, "combat-extras++", "Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset, knockback delay and a triggerbot."); }
+    public CombatExtras() { super(shama.addon.ShamaAddon.COMBAT, "combat-extras++", "Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset, knockback delay and a triggerbot and aim assist."); }
 
     @Override
     public void onActivate() {
@@ -143,6 +155,7 @@ public class CombatExtras extends Module {
     public void onDeactivate() {
         active = null;
         if (triggerbot.get()) trigger.onDisable();
+        assist.follow(null);
         tap.taps = 0;
         jump.pending = false;
         mc.execute(() -> kb.applyDue(true));
@@ -424,6 +437,19 @@ public class CombatExtras extends Module {
     @EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGH)
     private void onWTapTick(TickEvent.Pre event) {
         if (wTap.get()) tap.onTick();
+    }
+
+    @EventHandler
+    private void onAimAssistTick(TickEvent.Pre event) {
+        if (aimAssist.get()) assist.onTick();
+    }
+
+    /** Called by the mouse mixin each frame with your own turn; returns extra turn to add, or null to leave it alone. */
+    public static double[] aimNudge(ClientPlayerEntity player, double userYaw, double userPitch, double seconds) {
+        CombatExtras m = active;
+        if (m == null || !m.aimAssist.get()) return null;
+        if (meteordevelopment.meteorclient.systems.modules.Modules.get().isActive(meteordevelopment.meteorclient.systems.modules.render.FreeLook.class)) return null;
+        return m.assist.nudge(player, userYaw, userPitch, seconds);
     }
 
     /** Called by the interaction mixin just before an attack packet goes out. */
@@ -709,6 +735,168 @@ public class CombatExtras extends Module {
                 }
                 default -> true;
             };
+        }
+    }
+
+    /** Aim assist: the old client's aim assist. Eases the crosshair onto the nearest enemy player while you move the mouse. */
+    private final class AimAssist {
+        private static final long LAST_HIT_MS = 1500L;
+        private static final double STICK_RANGE = 0.5;
+        private static final double STICK_FOV = 1.3;
+        private static final long MOUSE_IDLE_MS = 150L;
+        private static final double[] STILL = new double[]{0.0, 0.0};
+        private static final long MINING_QUIET_MS = 250L;
+        private PlayerEntity target;
+        private double pace;
+        private double pendingYaw;
+        private double pendingPitch;
+        private long movedAt;
+        private double userYawSign;
+        private double userPitchSign;
+        private long minedAt;
+
+        void onTick() {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            ClientPlayerEntity player = mc.player;
+            if (mc.interactionManager != null && mc.interactionManager.isBreakingBlock()) {
+                this.minedAt = net.minecraft.util.Util.getMeasuringTimeMs();
+            }
+
+            if (MeleeAttacks.canAct(mc)
+                && !player.isUsingItem()
+                && !mc.options.useKey.isPressed()
+                && (!aimWeaponsOnly.get() || MeleeAttacks.isMeleeWeapon(player.getMainHandStack()))
+                && !ServerRotation.pending()
+                && !CombatMacroLock.heldByOther(this)
+                && net.minecraft.util.Util.getMeasuringTimeMs() - this.minedAt >= MINING_QUIET_MS) {
+                this.follow(this.choose(mc, player));
+            } else {
+                this.follow(null);
+            }
+        }
+
+        double[] nudge(ClientPlayerEntity player, double userYaw, double userPitch, double seconds) {
+            long now = net.minecraft.util.Util.getMeasuringTimeMs();
+            if (userYaw != 0.0 || userPitch != 0.0) {
+                this.movedAt = now;
+            }
+
+            if (userYaw != 0.0) {
+                this.userYawSign = Math.signum(userYaw);
+            }
+
+            if (userPitch != 0.0) {
+                this.userPitchSign = Math.signum(userPitch);
+            }
+
+            Rotation want = this.target != null && now - this.movedAt <= MOUSE_IDLE_MS ? this.aim(player, player.getEyePos(), core(this.target)) : null;
+            if (want == null) {
+                this.pendingYaw = 0.0;
+                this.pendingPitch = 0.0;
+                this.userYawSign = 0.0;
+                this.userPitchSign = 0.0;
+                return STILL;
+            } else {
+                double dt = Math.min(seconds, 0.05);
+                float yawError = net.minecraft.util.math.MathHelper.wrapDegrees(want.yaw() - player.getYaw());
+                float pitchError = aimVertical.get() ? want.pitch() - player.getPitch() : 0.0F;
+                if (this.userYawSign * yawError < 0.0) {
+                    yawError = 0.0F;
+                }
+
+                if (this.userPitchSign * pitchError < 0.0) {
+                    pitchError = 0.0F;
+                }
+
+                double cap = aimSpeed.get() * this.pace * dt;
+                double ease = 1.0 - Math.exp(-12.0 * dt);
+                double k = Pvp.RotationUtils.mouseScale(MinecraftClient.getInstance(), player);
+                double degreesPerCount = (float) k * 0.15F;
+                this.pendingYaw = this.pendingYaw + net.minecraft.util.math.MathHelper.clamp(yawError * ease, -cap, cap) / degreesPerCount;
+                this.pendingPitch = this.pendingPitch + net.minecraft.util.math.MathHelper.clamp(pitchError * ease * 0.6, -cap, cap) / degreesPerCount;
+                long yawCounts = (long) this.pendingYaw;
+                long pitchCounts = (long) this.pendingPitch;
+                this.pendingYaw -= yawCounts;
+                this.pendingPitch -= pitchCounts;
+                return new double[]{yawCounts * k, pitchCounts * k};
+            }
+        }
+
+        void follow(PlayerEntity next) {
+            if (next != this.target) {
+                this.target = next;
+                this.pace = ThreadLocalRandom.current().nextDouble(0.85, 1.15);
+                this.pendingYaw = 0.0;
+                this.pendingPitch = 0.0;
+            }
+        }
+
+        private PlayerEntity choose(MinecraftClient mc, ClientPlayerEntity player) {
+            Vec3d eye = player.getEyePos();
+            double halfFov = aimFov.get() / 2.0;
+            if (PvpKit.CombatTarget.lastHit(LAST_HIT_MS) instanceof PlayerEntity hit && this.offAngle(player, eye, hit, aimRange.get()) <= halfFov) {
+                return hit;
+            } else if (this.target != null
+                && this.target.getEntityWorld() == player.getEntityWorld()
+                && this.offAngle(player, eye, this.target, aimRange.get() + STICK_RANGE) <= halfFov * STICK_FOV) {
+                return this.target;
+            } else {
+                PlayerEntity best = null;
+                double bestAngle = halfFov;
+
+                for (PlayerEntity candidate : mc.world.getPlayers()) {
+                    double angle = this.offAngle(player, eye, candidate, aimRange.get());
+                    if (!(angle > bestAngle)) {
+                        best = candidate;
+                        bestAngle = angle;
+                    }
+                }
+
+                return best;
+            }
+        }
+
+        private double offAngle(ClientPlayerEntity player, Vec3d eye, PlayerEntity candidate, double reach) {
+            if (MeleeAttacks.isEnemy(player, candidate) && (!candidate.isInvisible() || armourShows(candidate))) {
+                if (eye.distanceTo(PvpKit.TargetingUtils.closestPoint(eye, candidate.getBoundingBox())) > reach) {
+                    return Double.MAX_VALUE;
+                } else {
+                    Box core = core(candidate);
+                    if (!MeleeAttacks.lineIsClear(player, eye, core.getCenter())) {
+                        return Double.MAX_VALUE;
+                    } else {
+                        Rotation want = this.aim(player, eye, core);
+                        return want == null ? 0.0 : Pvp.RotationUtils.angleTo(Pvp.RotationUtils.entityRotation(player), want);
+                    }
+                }
+            } else {
+                return Double.MAX_VALUE;
+            }
+        }
+
+        private Rotation aim(ClientPlayerEntity player, Vec3d eye, Box core) {
+            Vec3d view = player.getRotationVec(1.0F);
+            if (core.raycast(eye, eye.add(view.multiply(aimRange.get() + 1.0))).isPresent()) {
+                return null;
+            } else {
+                Vec3d near = PvpKit.TargetingUtils.closestPoint(eye.add(view.multiply(eye.distanceTo(core.getCenter()))), core);
+                return Pvp.RotationUtils.fromTo(eye, near);
+            }
+        }
+
+        private static boolean armourShows(PlayerEntity player) {
+            for (net.minecraft.entity.EquipmentSlot slot : net.minecraft.entity.EquipmentSlot.VALUES) {
+                if (slot.isArmorSlot() && !player.getEquippedStack(slot).isEmpty()) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static Box core(PlayerEntity player) {
+            Box box = player.getBoundingBox();
+            return box.contract(box.getLengthX() * 0.25, box.getLengthY() * 0.1, box.getLengthX() * 0.25);
         }
     }
 }

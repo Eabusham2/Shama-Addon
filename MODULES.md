@@ -201,6 +201,85 @@ Recovers blocks the server left out of your chunk data. It listens to the messag
 - `leak-tracer-color` — *default `rgba(255, 255, 255, 255)`, hidden until enabled*  
   Tracer colour when the custom tracer colour is on.
 
+**Storage ESP bypass**
+
+- `storage-esp-bypass` — *default `false`*  
+  The old client's Storage ESP Bypass: boxes chests, ender chests, shulker boxes, spawners, furnaces, barrels, enchanting tables and hoppers. It finds them from the block states in chunk data as well as from block entities, so storage the server strips the block entity from still shows, and it remembers each one in this dimension until the block is broken.
+- `storage-shape-mode` — *default `ShapeMode.Both`, hidden until enabled*  
+  Draw the storage boxes as lines, sides or both.
+- `storage-fill-alpha` — *default `0.25`, hidden until enabled*  
+  How solid the box sides are, from 0 (clear) to 1 (solid).
+- `storage-range` — *default `256`, hidden until enabled*  
+  Furthest storage block to draw, in blocks.
+- `storage-distance-fade` — *default `true`, hidden until enabled*  
+  Fade boxes that are far away.
+- `storage-tracers` — *default `false`, hidden until enabled*  
+  Allow tracers; pick which kinds get one below.
+- `storage-chests` — *default `true`, hidden until enabled*  
+  Show chests and trapped chests.
+- `storage-chest-color` — *default `rgba(156, 91, 0, 255)`, hidden until enabled*  
+  Box colour for chests and trapped chests.
+- `storage-chest-tracers` — *default `false`, hidden until enabled*  
+  Draw a tracer to chests and trapped chests.
+- `storage-chest-tracer-color` — *default `rgba(156, 91, 0, 255)`, hidden until enabled*  
+  Tracer colour for chests and trapped chests.
+- `storage-ender-chests` — *default `true`, hidden until enabled*  
+  Show ender chests.
+- `storage-ender-chest-color` — *default `rgba(117, 0, 255, 255)`, hidden until enabled*  
+  Box colour for ender chests.
+- `storage-ender-chest-tracers` — *default `false`, hidden until enabled*  
+  Draw a tracer to ender chests.
+- `storage-ender-chest-tracer-color` — *default `rgba(117, 0, 255, 255)`, hidden until enabled*  
+  Tracer colour for ender chests.
+- `storage-shulker-boxes` — *default `true`, hidden until enabled*  
+  Show shulker boxes.
+- `storage-shulker-color` — *default `rgba(134, 0, 158, 255)`, hidden until enabled*  
+  Box colour for shulker boxes.
+- `storage-shulker-tracers` — *default `false`, hidden until enabled*  
+  Draw a tracer to shulker boxes.
+- `storage-shulker-tracer-color` — *default `rgba(134, 0, 158, 255)`, hidden until enabled*  
+  Tracer colour for shulker boxes.
+- `storage-spawners` — *default `true`, hidden until enabled*  
+  Show spawners.
+- `storage-spawner-color` — *default `rgba(138, 126, 166, 255)`, hidden until enabled*  
+  Box colour for spawners.
+- `storage-spawner-tracers` — *default `false`, hidden until enabled*  
+  Draw a tracer to spawners.
+- `storage-spawner-tracer-color` — *default `rgba(138, 126, 166, 255)`, hidden until enabled*  
+  Tracer colour for spawners.
+- `storage-furnaces` — *default `false`, hidden until enabled*  
+  Show furnaces, blast furnaces and smokers.
+- `storage-furnace-color` — *default `rgba(100, 100, 100, 255)`, hidden until enabled*  
+  Box colour for furnaces, blast furnaces and smokers.
+- `storage-furnace-tracers` — *default `false`, hidden until enabled*  
+  Draw a tracer to furnaces, blast furnaces and smokers.
+- `storage-furnace-tracer-color` — *default `rgba(100, 100, 100, 255)`, hidden until enabled*  
+  Tracer colour for furnaces, blast furnaces and smokers.
+- `storage-barrels` — *default `true`, hidden until enabled*  
+  Show barrels.
+- `storage-barrel-color` — *default `rgba(100, 75, 50, 255)`, hidden until enabled*  
+  Box colour for barrels.
+- `storage-barrel-tracers` — *default `false`, hidden until enabled*  
+  Draw a tracer to barrels.
+- `storage-barrel-tracer-color` — *default `rgba(100, 75, 50, 255)`, hidden until enabled*  
+  Tracer colour for barrels.
+- `storage-enchanting-tables` — *default `true`, hidden until enabled*  
+  Show enchanting tables.
+- `storage-enchanting-color` — *default `rgba(200, 0, 0, 255)`, hidden until enabled*  
+  Box colour for enchanting tables.
+- `storage-enchanting-tracers` — *default `false`, hidden until enabled*  
+  Draw a tracer to enchanting tables.
+- `storage-enchanting-tracer-color` — *default `rgba(200, 0, 0, 255)`, hidden until enabled*  
+  Tracer colour for enchanting tables.
+- `storage-hoppers` — *default `false`, hidden until enabled*  
+  Show hoppers.
+- `storage-hopper-color` — *default `rgba(80, 80, 80, 255)`, hidden until enabled*  
+  Box colour for hoppers.
+- `storage-hopper-tracers` — *default `false`, hidden until enabled*  
+  Draw a tracer to hoppers.
+- `storage-hopper-tracer-color` — *default `rgba(80, 80, 80, 255)`, hidden until enabled*  
+  Tracer colour for hoppers.
+
 
 ### base-detector++
 
@@ -2284,7 +2363,7 @@ Auto-aims your bow at the nearest target while drawing.
 
 ### combat-extras++
 
-Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset, knockback delay and a triggerbot.
+Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset, knockback delay and a triggerbot and aim assist.
 
 **Modes** — W_Tap, S_Tap
 
@@ -2373,6 +2452,21 @@ Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, h
   Hit invisible targets too.
 - `tb-weapons-only` — *default `true`, hidden until enabled*  
   Only hit while holding a sword, axe, mace or other melee weapon.
+
+**Aim assist**
+
+- `aim-assist` — *default `false`*  
+  The old client's aim assist: while you move the mouse, eases your crosshair onto the nearest enemy player in range at a slightly random pace. It only adds to your own mouse movement, never turns you against it, and stops while you mine or use an item.
+- `aim-range` — *default `4.0`, hidden until enabled*  
+  How far away a player can be, in blocks.
+- `aim-fov` — *default `60`, hidden until enabled*  
+  How wide a cone in front of you to pick players from, in degrees.
+- `aim-speed` — *default `60`, hidden until enabled*  
+  Most it turns your view, in degrees per second.
+- `aim-weapons-only` — *default `true`, hidden until enabled*  
+  Only help while holding a sword, axe, mace or other melee weapon.
+- `aim-vertical` — *default `true`, hidden until enabled*  
+  Also ease your view up and down, not only side to side.
 
 
 ### combat-macros++
@@ -3761,7 +3855,7 @@ Builds a litematica schematic through the ordinary placement path — real rotat
 **General**
 
 - `engine` — *default `Engine.Shama`*  
-  Shama builder is this module's own builder: it reads a .litematic file and places by hand. Old client builder is the old client's schematic builder: it builds the active Litematica placement layer by layer, buying blocks on the DonutSMP auction house, walking with Baritone and climbing on leaves. Easy place is the old client's printer: it places what the active Litematica placements are missing. Both old client engines need Litematica installed.
+  Shama builder is this module's own builder: it reads a .litematic file and places by hand. Old client builder is the old client's schematic builder: it builds the active Litematica placement layer by layer, buying blocks on the DonutSMP auction house, walking with Baritone and climbing on leaves. Easy place is the old client's printer: it places what the active Litematica placements are missing. Both old client engines need Litematica installed: without it they show as needing Litematica and cannot be picked.
 - `schematic` — *default `"build.litematic"`*  
   File to build, from the schematics folder in your Minecraft directory. Include the .litematic on the end. Litematica writes there by default, so anything you have saved should already be sitting in it.
 - `reload` — *default `false`*  
