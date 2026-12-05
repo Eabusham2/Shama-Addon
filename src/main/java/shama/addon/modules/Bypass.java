@@ -200,6 +200,17 @@ public class Bypass extends Module {
             LOAD.set(new TranslationGuard.Load());
         }
 
+        /** The language file about to be read, noted from its getInputStream call so tap knows whose keys follow. */
+        public static void noteResource(Resource resource) {
+            TranslationGuard.Load load = LOAD.get();
+            if (load != null) load.current = resource;
+        }
+
+        public static BiConsumer<String, String> tap(BiConsumer<String, String> output) {
+            TranslationGuard.Load load = LOAD.get();
+            return load == null || load.current == null ? output : tap(load.current, output);
+        }
+
         public static BiConsumer<String, String> tap(Resource resource, BiConsumer<String, String> output) {
             TranslationGuard.Load load = LOAD.get();
             if (load == null) {
@@ -407,6 +418,7 @@ public class Bypass extends Module {
             private final Map<String, String> clean = new HashMap<>();
             private final Set<String> provided = new HashSet<>();
             private boolean seen;
+            private Resource current;
         }
         private record Snapshot(Map<String, String> clean, Set<String> provided) {
         }

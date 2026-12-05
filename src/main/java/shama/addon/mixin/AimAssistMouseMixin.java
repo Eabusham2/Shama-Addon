@@ -2,7 +2,6 @@ package shama.addon.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.Mouse;
 import net.minecraft.client.network.ClientPlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,8 +16,10 @@ public abstract class AimAssistMouseMixin {
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;changeLookDirection(DD)V"),
         require = 0
     )
-    private void shama$aimAssist(ClientPlayerEntity player, double yaw, double pitch, Operation<Void> original, @Local(argsOnly = true) double timeDelta) {
-        double[] turn = CombatExtras.aimNudge(player, yaw, pitch, timeDelta);
+    private void shama$aimAssist(ClientPlayerEntity player, double yaw, double pitch, Operation<Void> original) {
+        // No sugar local for the frame time: if another mod hooks this call too, MixinExtras bridges the wrap
+        // and the bridge drops sugar locals (the held-item VerifyError). aimNudge times the frames itself.
+        double[] turn = CombatExtras.aimNudge(player, yaw, pitch);
         if (turn != null) {
             yaw += turn[0];
             pitch += turn[1];

@@ -444,8 +444,14 @@ public class CombatExtras extends Module {
         if (aimAssist.get()) assist.onTick();
     }
 
+    /** When the mouse mixin last asked, to time the frames the way the game does for mouse turning. */
+    private static long lastNudgeNanos;
+
     /** Called by the mouse mixin each frame with your own turn; returns extra turn to add, or null to leave it alone. */
-    public static double[] aimNudge(ClientPlayerEntity player, double userYaw, double userPitch, double seconds) {
+    public static double[] aimNudge(ClientPlayerEntity player, double userYaw, double userPitch) {
+        long now = System.nanoTime();
+        double seconds = lastNudgeNanos == 0L ? 0.0 : (now - lastNudgeNanos) / 1.0E9;
+        lastNudgeNanos = now;
         CombatExtras m = active;
         if (m == null || !m.aimAssist.get()) return null;
         if (meteordevelopment.meteorclient.systems.modules.Modules.get().isActive(meteordevelopment.meteorclient.systems.modules.render.FreeLook.class)) return null;

@@ -2,7 +2,6 @@ package shama.addon.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import java.io.InputStream;
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -32,12 +31,27 @@ public abstract class TranslationGuardClientLanguageMixin {
         method = {"load"},
         at = {@At(
             value = "INVOKE",
+            target = "Lnet/minecraft/resource/Resource;getInputStream()Ljava/io/InputStream;"
+        )},
+        require = 0
+    )
+    private static InputStream shama$noteResource(Resource resource, Operation<InputStream> original) {
+        TranslationGuard.noteResource(resource);
+        return original.call(resource);
+    }
+
+    @WrapOperation(
+        method = {"load"},
+        at = {@At(
+            value = "INVOKE",
             target = "Lnet/minecraft/util/Language;load(Ljava/io/InputStream;Ljava/util/function/BiConsumer;)V"
         )},
         require = 0
     )
-    private static void shama$tapLoad(InputStream stream, BiConsumer<String, String> output, Operation<Void> original, @Local Resource resource) {
-        original.call(new Object[]{stream, TranslationGuard.tap(resource, output)});
+    private static void shama$tapLoad(InputStream stream, BiConsumer<String, String> output, Operation<Void> original) {
+        // The resource comes from the getInputStream wrap above, not a sugar local: another mod's hook on this
+        // call would make MixinExtras bridge the wrap, and the bridge drops sugar locals (the held-item VerifyError).
+        original.call(new Object[]{stream, TranslationGuard.tap(output)});
     }
 
     @Inject(
