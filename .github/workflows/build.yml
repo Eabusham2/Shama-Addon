@@ -23,9 +23,9 @@ jobs:
     name: Precheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -47,19 +47,19 @@ jobs:
       jar: ${{ steps.jar.outputs.name }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
 
       - name: Cache Loom
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.gradle/loom-cache
           key: ${{ runner.os }}-loom-${{ hashFiles('**/gradle.properties', '**/libs.versions.toml') }}
@@ -80,7 +80,7 @@ jobs:
           echo "name=$(basename "$JAR")" >> "$GITHUB_OUTPUT"
 
       - name: Upload the jar
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: shama-addon
           path: build/libs/*.jar
@@ -99,7 +99,7 @@ jobs:
       # Only reached when precheck and the build both passed, so a release is always a green build.
       - name: Publish the latest build
         if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: latest
           name: Latest build
@@ -116,7 +116,7 @@ jobs:
       # already has one. latest is left to the step above.
       - name: Publish a tagged release
         if: startsWith(github.ref, 'refs/tags/') && github.ref_name != 'latest'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: ${{ github.ref_name }}
           body: |
