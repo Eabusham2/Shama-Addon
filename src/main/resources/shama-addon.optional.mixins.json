@@ -16,6 +16,7 @@
     "BoatNoclipOverlayMixin",
     "BoatNoclipPaddleMixin",
     "BoatNoclipSetbackMixin",
+    "BuildersAckMixin",
     "CameraMixin",
     "CameraTweaksGameRendererMixin",
     "ChatHudMixin",
