@@ -375,6 +375,7 @@ Copyright (C) 2026 Eabusham2
 - The Baritone mining hook is ported from Nora Tweaks.
 - **ore-sim++** is ported from [Meteor Rejects](https://github.com/AntiCope/meteor-rejects) (GPL-3.0), which took it from [Atomic](https://gitlab.com/0x151/atomic).
 - Built from the [Meteor addon template](https://github.com/MeteorDevelopment/meteor-addon-template).
+- AI
 
 ## Search keywords (ignore)
 
