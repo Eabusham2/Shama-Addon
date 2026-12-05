@@ -9,6 +9,7 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.RenderUtils;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
+import meteordevelopment.meteorclient.events.world.BlockUpdateEvent;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
@@ -32,6 +33,37 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import shama.addon.oresim.SeedScan.AdvancedScanner;
+import shama.addon.detect.HiddenPlayers.ChallengeToast;
+import shama.addon.detect.HiddenPlayers.ChunkAreas;
+import shama.addon.util.Glyphs.ChunkOverlay;
+import shama.addon.util.Geodes.LevelUtil;
+import shama.addon.util.Bridge.ModuleChat;
+import it.unimi.dsi.fastutil.longs.Long2IntMaps;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap.Entry;
+import it.unimi.dsi.fastutil.objects.ObjectIterator;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.OptionalLong;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.network.packet.s2c.play.ChunkDataS2CPacket;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.ColorHelper;
+import net.minecraft.world.World;
+import net.minecraft.world.chunk.ChunkSection;
+import net.minecraft.world.gen.GeneratorOptions;
 
 /**
  * Chunk Finder++ — pick which detection METHOD(s) run; a chunk is flagged if any enabled
@@ -209,19 +241,62 @@ public class ChunkFinder extends Module {
     }
 
     public ChunkFinder() {
-        super(shama.addon.ShamaAddon.HUNT, "chunk-finder++", "Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity).");
+        super(shama.addon.ShamaAddon.HUNT, "chunk-finder++", "Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity), plus the old client's chunk scanner.");
     }
 
     private final java.util.Map<Long,Integer> loaded = new java.util.concurrent.ConcurrentHashMap<>();
 
+    // ------------------------------------------------------------------ old client chunk scanner
+
+    private final SettingGroup sgCs = settings.createGroup("Old client chunk scanner");
+    private final Setting<Boolean> shamaFinder = sgCs.add(new BoolSetting.Builder().name("shama-finder").description("Run this module's own methods, everything in the groups above. Untick it to run only the old client's chunk scanner below.").defaultValue(true).build());
+    private final Setting<Boolean> chunkScanner = sgCs.add(new BoolSetting.Builder().name("chunk-scanner").description("Also run the old client's chunk scanner: it marks chunks with signs of player activity, like patched-up shafts and stacked blocks that generation would not leave. With the advanced scanner and the world seed, it rebuilds what each chunk should look like and marks what differs. Runs alongside this module's own methods.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.oldScanner.onEnable(); else this.oldScanner.onDisable(); } }).build());
+    private final Setting<Boolean> csAdvancedScanner = sgCs.add(new BoolSetting.Builder().name("scanner-advanced-scanner").description("Rebuild each chunk's natural terrain, ores and decorations from the world seed and mark blocks that differ. Needs the seed.").defaultValue(false).visible(chunkScanner::get).build());
+    private final Setting<String> csSeed = sgCs.add(new StringSetting.Builder().name("scanner-seed").description("World seed for the advanced scanner.").defaultValue("").visible(() -> chunkScanner.get() && csAdvancedScanner.get()).build());
+    private final Setting<Integer> csStackHeight = sgCs.add(new IntSetting.Builder().name("scanner-stack-height").description("How tall a stack of out-of-place blocks has to be before it counts.").defaultValue(2).range(2, 5).sliderRange(2, 5).visible(() -> chunkScanner.get() && !csAdvancedScanner.get()).build());
+    private final Setting<Integer> csSpreadRadius = sgCs.add(new IntSetting.Builder().name("scanner-spread-radius").description("How many chunks around a find also get marked.").defaultValue(1).range(0, 16).sliderRange(0, 16).visible(chunkScanner::get).build());
+    private final Setting<SettingColor> csChunkColor = sgCs.add(new ColorSetting.Builder().name("scanner-chunk-color").description("Colour of marked chunks.").defaultValue(new SettingColor(255, 255, 255, 96)).visible(chunkScanner::get).build());
+    private final Setting<Boolean> csTracers = sgCs.add(new BoolSetting.Builder().name("scanner-tracers").description("Draw lines to marked areas.").defaultValue(true).visible(chunkScanner::get).build());
+    private final Setting<Boolean> csSound = sgCs.add(new BoolSetting.Builder().name("scanner-sound").description("Play a sound with the popup when a chunk is marked.").defaultValue(true).visible(chunkScanner::get).build());
+
+    private final ChunkScanner oldScanner = new ChunkScanner();
+    private final shama.addon.util.Bridge.Inbox scannerInbox = new shama.addon.util.Bridge.Inbox();
+
+    @EventHandler
+    private void onScannerPacket(meteordevelopment.meteorclient.events.packets.PacketEvent.Receive event) {
+        if (chunkScanner.get()) scannerInbox.offer(event.packet);
+    }
+
+    @EventHandler
+    private void onScannerBlockUpdate(BlockUpdateEvent event) {
+        if (chunkScanner.get()) oldScanner.onBlockUpdate(event);
+    }
+
+    @EventHandler
+    private void onScannerTick(TickEvent.Pre event) {
+        scannerInbox.drain(packet -> {
+            if (chunkScanner.get()) oldScanner.onPacketApplied(packet);
+        });
+        if (chunkScanner.get()) oldScanner.onTick();
+    }
+
+    @EventHandler
+    private void onScannerRender(Render3DEvent event) {
+        if (chunkScanner.get()) oldScanner.onRender3D(event);
+    }
+
     @Override
     public void onActivate() {
+        if (chunkScanner.get()) oldScanner.onEnable();
+        scannerInbox.clear();
         flagged.clear(); seenEntities.clear(); alerts.clear(); highlights.clear(); scanned.clear();
         scanner = java.util.concurrent.Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "shama-chunkfinder"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY); return t; });
     }
 
     @Override
     public void onDeactivate() {
+        if (chunkScanner.get()) oldScanner.onDisable();
+        scannerInbox.clear();
         flats.clear();
         announced.clear();
         if (scanner != null) { scanner.shutdownNow(); scanner = null; }
@@ -231,6 +306,7 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
+        if (!shamaFinder.get()) return;
         if (!(event.chunk() instanceof WorldChunk chunk)) return;
         long key = zoneKey(chunk.getPos().x, chunk.getPos().z);
         if (!scanned.add(key)) return;                 // each chunk analyzed once, never re-scanned
@@ -246,6 +322,7 @@ public class ChunkFinder extends Module {
     /** Feed a few queued chunks to the scan pool each tick so load spikes are spread out. */
     @EventHandler
     private void onScanPump(TickEvent.Post event) {
+        if (!shamaFinder.get()) return;
         java.util.concurrent.ExecutorService s = scanner;
         if (s == null || s.isShutdown()) return;
         int budget = scanRate.get();
@@ -379,6 +456,7 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onTick(meteordevelopment.meteorclient.events.world.TickEvent.Post event) {
+        if (!shamaFinder.get()) return;
         tickLoaded();
         if (mc.world == null || mc.player == null) return;
         if (useMethod(mEntities, true) || useMethod(mVelocity, true)) {
@@ -539,6 +617,7 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onRenderFlats(Render3DEvent event) {
+        if (!shamaFinder.get()) return;
         if (!flatClusters.get() || flats.isEmpty() || mc.player == null) return;
         SettingColor fc = flatColor.get();
         Color fill = new Color(fc.r, fc.g, fc.b, fc.a);
@@ -553,6 +632,7 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onRender(Render3DEvent event) {
+        if (!shamaFinder.get()) return;
         if (mc.player == null || flagged.isEmpty()) return;
         double y = renderY.get();
         Color fill = sideColor.get(), line = lineColor.get();
@@ -619,4 +699,764 @@ public class ChunkFinder extends Module {
 
     @Override
     public String getInfoString() { return String.valueOf(flagged.size()); }
+
+    /** The old client's chunk scanner: marks chunks with signs of player activity, such as patched mine shafts and stacked blocks that natural generation would not leave, optionally checked against the terrain the world seed should have made. */
+    private final class ChunkScanner {
+        private static final int PROBE_CHUNKS = 48;
+        private static final byte OTHER = 0;
+        private static final byte STONE = 1;
+        private static final byte BLOB = 2;
+        private static final byte AIR = 3;
+        private static final byte MISSING = 4;
+        private static final int[] SIDE_X = new int[]{1, -1, 0, 0};
+        private static final int[] SIDE_Z = new int[]{0, 0, 1, -1};
+        private static final int[] CORNER_X = new int[]{1, 1, -1, -1};
+        private static final int[] CORNER_Z = new int[]{1, -1, 1, -1};
+        private static final int MIN_Y = 0;
+        private static final int MAX_Y = 32;
+        private static final int CHUNK_COLOR = 1627389951;
+        private static final int OLD_CHUNK_COLOR = 1614011733;
+        private static final int SEED_SETTLE_TICKS = 20;
+
+
+
+
+
+
+
+        private final ChunkAreas chunkAreas = new ChunkAreas();
+        private final ChunkOverlay chunkOverlay = new ChunkOverlay();
+        private static final ChunkScanner.Find UNDECIDED = new ChunkScanner.Find(0L, 0, new long[0]);
+        private final Long2ObjectOpenHashMap<ChunkScanner.Find> flagged = new Long2ObjectOpenHashMap();
+        private final LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
+        private final LongOpenHashSet queued = new LongOpenHashSet();
+        private final List<ChunkScanner.Find> fresh = new ArrayList<>();
+        private final Long2IntOpenHashMap heat = new Long2IntOpenHashMap();
+        private int appliedRadius;
+        private LongOpenHashSet shown = new LongOpenHashSet();
+        private boolean shownDirty = true;
+        private int shownRefreshTicks;
+        private ClientWorld lastLevel;
+        private boolean scanning;
+        private AdvancedScanner advanced;
+        private boolean appliedAdvanced;
+        private String seedText;
+        private int seedStill;
+        private boolean seedAsked;
+        private ChunkScanner.ScanConfig appliedConfig;
+        private WeakReference<ClientPlayNetworkHandler> probeServer = new WeakReference<>(null);
+        private boolean probing;
+        private final LongOpenHashSet probed = new LongOpenHashSet();
+        private final WorldChunk[] around = new WorldChunk[9];
+        private final int[] groupX = new int[4];
+        private final int[] groupZ = new int[4];
+        private int groupSize;
+        private boolean guessed;
+        private Block wall;
+        private Block lastBlock;
+        private final int[] stackTop = new int[256];
+        private final int[] stackShape = new int[256];
+        private final int[] stackAreas = new int[256];
+        private final boolean[] stackGuessed = new boolean[256];
+        private final Block[] stackWall = new Block[256];
+        private boolean sawBlob;
+        private int scanX;
+        private int scanZ;
+        private int keepHeight;
+        private long[] keptStacks = new long[16];
+        private int keptStackCount;
+        private int tallest;
+        private long bottom;
+        private boolean unsure;
+
+
+
+
+            void onEnable() {
+            this.startLevel(MinecraftClient.getInstance().world);
+        }
+
+            void onDisable() {
+            this.startLevel(null);
+        }
+
+        private void startLevel(ClientWorld level) {
+            this.closeAdvanced();
+            this.appliedAdvanced = csAdvancedScanner.get();
+            this.flagged.clear();
+            this.heat.clear();
+            this.appliedRadius = csSpreadRadius.get().intValue();
+            this.queue.clear();
+            this.queued.clear();
+            this.fresh.clear();
+            this.shown = new LongOpenHashSet();
+            this.shownDirty = true;
+            this.shownRefreshTicks = 0;
+            this.lastLevel = level;
+            this.scanning = level != null && level.getRegistryKey() != World.NETHER && level.getRegistryKey() != World.END;
+            if (this.scanning) {
+                ClientPlayNetworkHandler connection = MinecraftClient.getInstance().getNetworkHandler();
+                if (connection != this.probeServer.get()) {
+                    this.probeServer = new WeakReference<>(connection);
+                    this.probing = true;
+                    this.probed.clear();
+                }
+
+                this.appliedConfig = this.currentConfig(level);
+                this.queueLoadedChunks(level);
+            }
+        }
+
+        private ChunkScanner.ScanConfig currentConfig(ClientWorld level) {
+            return new ChunkScanner.ScanConfig(Math.max(0, level.getBottomY()), Math.min(32, level.getTopYInclusive()), csStackHeight.get().intValue());
+        }
+
+        private void queueLoadedChunks(ClientWorld level) {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (mc.player != null) {
+                int radius = mc.options.getViewDistance().getValue() + 1;
+                ChunkPos center = mc.player.getChunkPos();
+
+                for (int x = center.x - radius; x <= center.x + radius; x++) {
+                    for (int z = center.z - radius; z <= center.z + radius; z++) {
+                        if (LevelUtil.isLoaded(level, x, z)) {
+                            this.enqueue(ChunkPos.toLong(x, z));
+                        }
+                    }
+                }
+            }
+        }
+
+        private void enqueue(long key) {
+            if (this.scanning && !csAdvancedScanner.get() && this.queued.add(key)) {
+                this.queue.enqueue(key);
+            }
+        }
+        void onPacketApplied(net.minecraft.network.packet.Packet<?> incoming) {
+            if (this.advanced != null && incoming instanceof ChunkDataS2CPacket arrived) {
+                this.advanced.chunkArrived(arrived.getChunkX(), arrived.getChunkZ());
+            }
+
+            if (incoming instanceof ChunkDataS2CPacket chunk) {
+                this.shownDirty = true;
+                this.enqueue(ChunkPos.toLong(chunk.getChunkX(), chunk.getChunkZ()));
+
+                for (int var7 = -1; var7 <= 1; var7++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (var7 != 0 || dz != 0) {
+                            this.enqueue(ChunkPos.toLong(chunk.getChunkX() + var7, chunk.getChunkZ() + dz));
+                        }
+                    }
+                }
+            }
+        }
+        void onBlockUpdate(BlockUpdateEvent event) {
+            if (this.scanning && event.pos != null) {
+                if (this.advanced != null) {
+                    this.advanced.blockChanged(event.pos);
+                }
+
+                int y = event.pos.getY();
+                if (y >= this.appliedConfig.minY() - 1 && y <= this.appliedConfig.maxY() + 1) {
+                    if (matters(event.oldState) || matters(event.newState)) {
+                        int x = event.pos.getX();
+                        int z = event.pos.getZ();
+
+                        for (int cx = x - 2 >> 4; cx <= x + 1 >> 4; cx++) {
+                            for (int cz = z - 2 >> 4; cz <= z + 2 >> 4; cz++) {
+                                this.enqueue(ChunkPos.toLong(cx, cz));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        void onTick() {
+            ClientWorld level = MinecraftClient.getInstance().world;
+            if (level != this.lastLevel) {
+                this.startLevel(level);
+            }
+
+            if (this.scanning) {
+                if (csAdvancedScanner.get() != this.appliedAdvanced) {
+                    this.startLevel(level);
+                }
+
+                ChunkScanner.ScanConfig config = this.currentConfig(level);
+                if (!config.equals(this.appliedConfig)) {
+                    this.appliedConfig = config;
+                    this.queueLoadedChunks(level);
+                }
+
+                int radius = csSpreadRadius.get().intValue();
+                if (radius != this.appliedRadius) {
+                    this.appliedRadius = radius;
+                    this.heat.clear();
+                    this.shownDirty = true;
+                    ObjectIterator<Entry<ChunkScanner.Find>> it = this.flagged.long2ObjectEntrySet().fastIterator();
+
+                    while (it.hasNext()) {
+                        Entry<ChunkScanner.Find> entry = (Entry<ChunkScanner.Find>)it.next();
+                        this.spread(entry.getLongKey(), (ChunkScanner.Find)entry.getValue(), 1);
+                    }
+                }
+
+                boolean optimized = Performance.optimizationsEnabled();
+                long deadline = optimized
+                    ? Performance.PerformanceBudget.acquire(Performance.scanBudgetNanos())
+                    : System.nanoTime() + Performance.scanBudgetNanos();
+                long started = System.nanoTime();
+
+                try {
+                    if (csAdvancedScanner.get() && started < deadline) {
+                        this.tickAdvanced(level, deadline);
+                    }
+
+                    while (!this.queue.isEmpty() && System.nanoTime() < deadline) {
+                        long key = this.queue.dequeueLong();
+                        this.queued.remove(key);
+                        int cx = ChunkPos.getPackedX(key);
+                        int cz = ChunkPos.getPackedZ(key);
+                        if (LevelUtil.isLoaded(level, cx, cz)) {
+                            ChunkScanner.Find find = this.scan(level, cx, cz, config);
+                            if (this.sawBlob) {
+                                this.probe(key);
+                            }
+
+                            if (find != UNDECIDED) {
+                                ChunkScanner.Find was = (ChunkScanner.Find)this.flagged.get(key);
+                                if (find == null ? was != null : was == null || !was.sameAs(find)) {
+                                    this.refile(key, was, find);
+                                    if (was == null) {
+                                        this.fresh.add(find);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    this.announce(this.fresh);
+                    this.fresh.clear();
+                    if (!optimized || this.shownDirty || ++this.shownRefreshTicks >= 5) {
+                        this.shown = this.computeShown(level);
+                        this.shownDirty = false;
+                        this.shownRefreshTicks = 0;
+                    }
+                } finally {
+                    if (optimized) {
+                        Performance.PerformanceBudget.record(started);
+                    }
+                }
+            }
+        }
+
+        private void refile(long key, ChunkScanner.Find was, ChunkScanner.Find find) {
+            this.shownDirty = true;
+            if (was != null) {
+                this.spread(key, was, -1);
+            }
+
+            if (find == null) {
+                this.flagged.remove(key);
+            } else {
+                this.flagged.put(key, find);
+                this.spread(key, find, 1);
+            }
+        }
+
+        private void spread(long key, ChunkScanner.Find find, int sign) {
+            int amount = sign * find.stacks().length;
+            int r = this.appliedRadius;
+            int cx = ChunkPos.getPackedX(key);
+            int cz = ChunkPos.getPackedZ(key);
+
+            for (int x = cx - r; x <= cx + r; x++) {
+                for (int z = cz - r; z <= cz + r; z++) {
+                    long area = ChunkPos.toLong(x, z);
+                    if (this.heat.addTo(area, amount) + amount == 0) {
+                        this.heat.remove(area);
+                    }
+                }
+            }
+        }
+
+        private LongOpenHashSet computeShown(ClientWorld level) {
+            Long2IntOpenHashMap candidates = new Long2IntOpenHashMap();
+            ObjectIterator var3 = Long2IntMaps.fastIterable(this.heat).iterator();
+
+            while (var3.hasNext()) {
+                it.unimi.dsi.fastutil.longs.Long2IntMap.Entry entry = (it.unimi.dsi.fastutil.longs.Long2IntMap.Entry)var3.next();
+                long key = entry.getLongKey();
+                if (LevelUtil.isLoaded(level, ChunkPos.getPackedX(key), ChunkPos.getPackedZ(key))) {
+                    candidates.put(key, entry.getIntValue());
+                }
+            }
+
+            return this.appliedRadius == 0 ? new LongOpenHashSet(candidates.keySet()) : hottestPerPatch(candidates);
+        }
+
+        private static LongOpenHashSet hottestPerPatch(Long2IntOpenHashMap candidates) {
+            LongOpenHashSet kept = new LongOpenHashSet();
+            LongOpenHashSet seen = new LongOpenHashSet();
+            LongArrayList patch = new LongArrayList();
+            LongArrayFIFOQueue open = new LongArrayFIFOQueue();
+            LongIterator var5 = candidates.keySet().iterator();
+
+            while (var5.hasNext()) {
+                long start = (Long)var5.next();
+                if (seen.add(start)) {
+                    patch.clear();
+                    open.enqueue(start);
+                    int max = 0;
+
+                    while (!open.isEmpty()) {
+                        long key = open.dequeueLong();
+                        patch.add(key);
+                        max = Math.max(max, candidates.get(key));
+                        int cx = ChunkPos.getPackedX(key);
+                        int cz = ChunkPos.getPackedZ(key);
+
+                        for (int side = 0; side < 4; side++) {
+                            long next = ChunkPos.toLong(cx + SIDE_X[side], cz + SIDE_Z[side]);
+                            if (candidates.containsKey(next) && seen.add(next)) {
+                                open.enqueue(next);
+                            }
+                        }
+                    }
+
+                    for (int i = 0; i < patch.size(); i++) {
+                        if (candidates.get(patch.getLong(i)) == max) {
+                            kept.add(patch.getLong(i));
+                        }
+                    }
+                }
+            }
+
+            return kept;
+        }
+
+        private ChunkScanner.Find scan(ClientWorld level, int chunkX, int chunkZ, ChunkScanner.ScanConfig config) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    this.around[(dx + 1) * 3 + dz + 1] = level.getChunkManager().getWorldChunk(chunkX + dx, chunkZ + dz);
+                }
+            }
+
+            this.sawBlob = false;
+            this.scanX = chunkX << 4;
+            this.scanZ = chunkZ << 4;
+            this.keepHeight = config.stackHeight();
+            this.keptStackCount = 0;
+            this.tallest = 0;
+            this.bottom = 0L;
+            this.unsure = false;
+
+            ChunkScanner.Find var26;
+            try {
+                WorldChunk chunk = this.around[4];
+                ChunkSection[] sections = chunk.getSectionArray();
+                int minSectionY = chunk.getBottomSectionCoord();
+                Arrays.fill(this.stackTop, Integer.MIN_VALUE);
+                boolean blank = true;
+
+                for (int i = 0; i < sections.length; i++) {
+                    ChunkSection section = sections[i];
+                    if (section != null && !section.isEmpty()) {
+                        int baseY = minSectionY + i << 4;
+                        if (baseY + 15 >= config.minY() && baseY <= config.maxY()) {
+                            int fromY = Math.max(config.minY() - baseY, 0);
+                            int toY = Math.min(config.maxY() - baseY, 15);
+                            if (blank) {
+                                blank = !hasBlocks(section, fromY, toY);
+                            }
+
+                            if (section.hasAny(state -> state.isOf(Blocks.STONE)) && section.hasAny(state -> isBlob(state.getBlock()))) {
+                                for (int y = fromY; y <= toY; y++) {
+                                    for (int z = 0; z < 16; z++) {
+                                        boolean afterStone = false;
+
+                                        for (int x = 0; x < 16; x++) {
+                                            Block block = section.getBlockState(x, y, z).getBlock();
+                                            boolean stone = block == Blocks.STONE;
+                                            if (stone) {
+                                                if (!afterStone && this.isArea(x, baseY + y, z)) {
+                                                    this.stack(x, baseY + y, z);
+                                                }
+                                            } else if (this.probing && isBlob(block)) {
+                                                this.sawBlob = true;
+                                                if (this.enclosed(x, baseY + y, z)) {
+                                                    this.probing = false;
+                                                    this.probed.clear();
+                                                }
+                                            }
+
+                                            afterStone = stone;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                for (int ix = 0; ix < 256; ix++) {
+                    this.keep(ix);
+                }
+
+                if (this.tallest < config.stackHeight()) {
+                    return !this.unsure && !blank ? null : UNDECIDED;
+                }
+
+                var26 = new ChunkScanner.Find(this.bottom, this.tallest, Arrays.copyOf(this.keptStacks, this.keptStackCount));
+            } finally {
+                Arrays.fill(this.around, null);
+            }
+
+            return var26;
+        }
+
+        private void stack(int x, int y, int z) {
+            int i = z << 4 | x;
+            int shape = this.shape(x, z);
+            boolean onTop = this.stackTop[i] == y - 1 && this.stackShape[i] == shape && this.stackWall[i] == this.wall;
+            if (!onTop) {
+                this.keep(i);
+            }
+
+            this.stackTop[i] = y;
+            this.stackShape[i] = shape;
+            this.stackWall[i] = this.wall;
+            this.stackAreas[i] = onTop ? this.stackAreas[i] + 1 : 1;
+            this.stackGuessed[i] = this.guessed || onTop && this.stackGuessed[i];
+        }
+
+        private void keep(int i) {
+            int height = this.stackAreas[i];
+            int top = this.stackTop[i];
+            if (top != Integer.MIN_VALUE && height >= this.keepHeight) {
+                int shape = this.stackShape[i];
+                if (this.goesOn(i & 15, top + 1, i >> 4, shape) && this.goesOn(i & 15, top - height, i >> 4, shape)) {
+                    if (this.stackGuessed[i]) {
+                        this.unsure = true;
+                    } else {
+                        int x = this.scanX + (i & 15);
+                        int z = this.scanZ + (i >> 4);
+                        long lowest = BlockPos.asLong(x, top - height + 1, z);
+                        if (height > this.tallest || height == this.tallest && before(lowest, this.bottom)) {
+                            this.tallest = height;
+                            this.bottom = lowest;
+                        }
+
+                        if (this.keptStackCount == this.keptStacks.length) {
+                            this.keptStacks = Arrays.copyOf(this.keptStacks, this.keptStacks.length * 2);
+                        }
+
+                        this.keptStacks[this.keptStackCount++] = lowest;
+                    }
+                }
+            }
+        }
+
+        private boolean goesOn(int x0, int y, int z0, int shape) {
+            for (int bit = 0; bit < 6; bit++) {
+                if ((shape >> bit & 1) != 0) {
+                    this.kind(x0 + bit / 3, y, z0 + bit % 3 - 1);
+                    if (!carriesStone(this.lastBlock)) {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static boolean before(long a, long b) {
+            if (BlockPos.unpackLongY(a) != BlockPos.unpackLongY(b)) {
+                return BlockPos.unpackLongY(a) < BlockPos.unpackLongY(b);
+            } else {
+                return BlockPos.unpackLongZ(a) != BlockPos.unpackLongZ(b)
+                    ? BlockPos.unpackLongZ(a) < BlockPos.unpackLongZ(b)
+                    : BlockPos.unpackLongX(a) < BlockPos.unpackLongX(b);
+            }
+        }
+
+        private int shape(int x0, int z0) {
+            int shape = 0;
+
+            for (int i = 0; i < this.groupSize; i++) {
+                shape |= 1 << (this.groupX[i] - x0) * 3 + this.groupZ[i] - z0 + 1;
+            }
+
+            return shape;
+        }
+
+        private boolean isArea(int x0, int y, int z0) {
+            this.guessed = false;
+            this.wall = null;
+            if (this.seen(x0 - 1, y, z0) == 2 && this.sameWall() && this.seen(x0, y, z0 - 1) == 2 && this.sameWall()) {
+                this.groupX[0] = x0;
+                this.groupZ[0] = z0;
+                int size = 1;
+                int maxX = x0;
+                int minZ = z0;
+                int maxZ = z0;
+
+                for (int i = 0; i < size; i++) {
+                    for (int side = 0; side < 4; side++) {
+                        int x = this.groupX[i] + SIDE_X[side];
+                        int z = this.groupZ[i] + SIDE_Z[side];
+                        if (!this.inGroup(x, z, size)) {
+                            byte kind = this.seen(x, y, z);
+                            if (kind == 2) {
+                                if (!this.sameWall()) {
+                                    return false;
+                                }
+                            } else {
+                                if (kind != 1) {
+                                    return false;
+                                }
+
+                                if (x < x0 || x == x0 && z < z0) {
+                                    return false;
+                                }
+
+                                maxX = Math.max(maxX, x);
+                                minZ = Math.min(minZ, z);
+                                maxZ = Math.max(maxZ, z);
+                                if (maxX - x0 > 1 || maxZ - minZ > 1) {
+                                    return false;
+                                }
+
+                                this.groupX[size] = x;
+                                this.groupZ[size] = z;
+                                size++;
+                            }
+                        }
+                    }
+                }
+
+                for (int i = 0; i < size; i++) {
+                    for (int corner = 0; corner < 4; corner++) {
+                        int x = this.groupX[i] + CORNER_X[corner];
+                        int z = this.groupZ[i] + CORNER_Z[corner];
+                        if (!this.inGroup(x, z, size) && (this.seen(x, y, z) != 2 || !this.sameWall())) {
+                            return false;
+                        }
+                    }
+                }
+
+                for (int i = 0; i < size; i++) {
+                    if (this.kind(this.groupX[i], y + 1, this.groupZ[i]) == 3 || this.kind(this.groupX[i], y - 1, this.groupZ[i]) == 3) {
+                        return false;
+                    }
+                }
+
+                this.groupSize = size;
+                return true;
+            } else {
+                return false;
+            }
+        }
+
+        private boolean inGroup(int x, int z, int size) {
+            for (int i = 0; i < size; i++) {
+                if (this.groupX[i] == x && this.groupZ[i] == z) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private byte seen(int x, int y, int z) {
+            byte kind = this.kind(x, y, z);
+            if (kind != 4) {
+                return kind;
+            } else {
+                this.guessed = true;
+                return 2;
+            }
+        }
+
+        private boolean sameWall() {
+            if (this.lastBlock == null) {
+                return true;
+            } else {
+                if (this.wall == null) {
+                    this.wall = this.lastBlock;
+                }
+
+                return this.lastBlock == this.wall;
+            }
+        }
+
+        private byte kind(int x, int y, int z) {
+            WorldChunk chunk = this.around[((x >> 4) + 1) * 3 + (z >> 4) + 1];
+            this.lastBlock = null;
+            if (chunk == null) {
+                return 4;
+            } else {
+                int index = chunk.getSectionIndex(y);
+                if (index >= 0 && index < chunk.countVerticalSections()) {
+                    BlockState state = chunk.getSection(index).getBlockState(x & 15, y & 15, z & 15);
+                    this.lastBlock = state.getBlock();
+                    return kindOf(state);
+                } else {
+                    return 0;
+                }
+            }
+        }
+
+        private boolean enclosed(int x, int y, int z) {
+            return this.full(x + 1, y, z)
+                && this.full(x - 1, y, z)
+                && this.full(x, y, z + 1)
+                && this.full(x, y, z - 1)
+                && this.full(x, y + 1, z)
+                && this.full(x, y - 1, z);
+        }
+
+        private boolean full(int x, int y, int z) {
+            WorldChunk chunk = this.around[((x >> 4) + 1) * 3 + (z >> 4) + 1];
+            if (chunk == null) {
+                return false;
+            } else {
+                int index = chunk.getSectionIndex(y);
+                return index >= 0 && index < chunk.countVerticalSections() && chunk.getSection(index).getBlockState(x & 15, y & 15, z & 15).isOpaqueFullCube();
+            }
+        }
+
+        private static boolean hasBlocks(ChunkSection section, int fromY, int toY) {
+            if (!section.hasAny(state -> !state.isAir())) {
+                return false;
+            } else {
+                for (int y = fromY; y <= toY; y++) {
+                    for (int z = 0; z < 16; z++) {
+                        for (int x = 0; x < 16; x++) {
+                            if (!section.getBlockState(x, y, z).isAir()) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        private static byte kindOf(BlockState state) {
+            Block block = state.getBlock();
+            if (block == Blocks.STONE) {
+                return 1;
+            } else if (isBlob(block)) {
+                return 2;
+            } else {
+                return (byte)(state.isAir() ? 3 : 0);
+            }
+        }
+
+        private static boolean isBlob(Block block) {
+            return block == Blocks.DIORITE || block == Blocks.ANDESITE || block == Blocks.GRANITE || block == Blocks.GRAVEL;
+        }
+
+        private static boolean carriesStone(Block block) {
+            return block == Blocks.STONE || block == Blocks.DEEPSLATE;
+        }
+
+        private static boolean matters(BlockState state) {
+            return state != null && (kindOf(state) != 0 || carriesStone(state.getBlock()));
+        }
+
+        private void probe(long key) {
+            if (this.probing && this.probed.add(key) && this.probed.size() >= 48) {
+                this.probing = false;
+                this.probed.clear();
+                ModuleChat.send(ChunkFinder.this, ModuleChat.body().text("This server ").warn("hides").text(" ores with anti-xray, so patched shafts can't be seen"));
+            }
+        }
+
+        private void announce(List<ChunkScanner.Find> finds) {
+            if (ChunkFinder.this.chatFeedback) {
+                if (!finds.isEmpty()) {
+                    ItemStack icon = new ItemStack(csAdvancedScanner.get() ? Items.DIORITE : Items.SPYGLASS);
+                    ChallengeToast.addOrUpdate(icon, ChunkFinder.this.name, Text.literal("Suspect Chunk Scanned"), csSound.get());
+                }
+            }
+        }
+
+        private void tickAdvanced(ClientWorld level, long deadline) {
+            String text = csSeed.get();
+            if (!text.equals(this.seedText)) {
+                this.seedStill = this.seedText == null ? 20 : 0;
+                this.seedText = text;
+            } else if (this.seedStill < 20) {
+                this.seedStill++;
+            }
+
+            if (this.seedStill >= 20) {
+                OptionalLong wanted = GeneratorOptions.parseSeed(text);
+                if (wanted.isEmpty()) {
+                    if (this.advanced != null) {
+                        this.startLevel(level);
+                    }
+
+                    if (!this.seedAsked) {
+                        this.seedAsked = true;
+                        ModuleChat.send(ChunkFinder.this, ModuleChat.body().text("Advanced Scanner needs the world seed: ").warn("set Seed"));
+                    }
+
+                    return;
+                }
+
+                this.seedAsked = false;
+                if (this.advanced == null || this.advanced.seed() != wanted.getAsLong()) {
+                    if (this.advanced != null) {
+                        this.startLevel(level);
+                    }
+
+                    this.advanced = AdvancedScanner.start(wanted.getAsLong());
+                }
+            }
+
+            if (this.advanced != null) {
+                for (AdvancedScanner.ChunkResult result : this.advanced.tick(level, deadline)) {
+                    ChunkScanner.Find find = result.flagged() ? new ChunkScanner.Find(result.anchors()[0], result.blocks(), result.anchors()) : null;
+                    ChunkScanner.Find was = (ChunkScanner.Find)this.flagged.get(result.chunk());
+                    if (find == null ? was != null : was == null || !was.sameAs(find)) {
+                        this.refile(result.chunk(), was, find);
+                        if (was == null && find != null) {
+                            this.fresh.add(find);
+                        }
+                    }
+                }
+
+                for (String notice : this.advanced.drainNotices()) {
+                    ModuleChat.send(ChunkFinder.this, notice);
+                }
+            }
+        }
+
+        private void closeAdvanced() {
+            if (this.advanced != null) {
+                this.advanced.close();
+            }
+
+            this.advanced = null;
+        }
+        void onRender3D(meteordevelopment.meteorclient.events.render.Render3DEvent event) {
+            if (MinecraftClient.getInstance().world != null) {
+                this.chunkOverlay.draw(this.shown, csChunkColor.get().getPacked(), event.tickDelta);
+                if (csTracers.get()) {
+                    this.chunkAreas.drawTracers(event.renderer, this.shown, 63.0, ColorHelper.fullAlpha(csChunkColor.get().getPacked()));
+                }
+            }
+        }
+        private record Find(long pos, int height, long[] stacks) {
+            boolean sameAs(ChunkScanner.Find other) {
+                return this.pos == other.pos && this.height == other.height && Arrays.equals(this.stacks, other.stacks);
+            }
+        }
+        private record ScanConfig(int minY, int maxY, int stackHeight) {
+        }
+    }
 }
