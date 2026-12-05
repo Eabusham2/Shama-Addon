@@ -387,7 +387,7 @@ public class SwingSpeed extends Module {
         private Item heldItem;
         private final float[] state = new float[16];
         private final float[] trailSample = new float[12];
-        private final SlashTrail[] trails = new SlashTrail[2];
+        private final SlashTrail[] trails = { new SlashTrail(), new SlashTrail() };
         private final Matrix4f base = new Matrix4f();
         private final Matrix4f baseInverse = new Matrix4f();
         private final Matrix3f baseNormal = new Matrix3f();
