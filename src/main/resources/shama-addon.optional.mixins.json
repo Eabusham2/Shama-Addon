@@ -30,7 +30,8 @@
     "TranslationGuardLanguageMixin",
     "TranslationGuardSignEditScreenMixin",
     "TridentUtilMixin",
-    "WeaponInspectHeldItemRendererMixin"
+    "WeaponInspectHeldItemRendererMixin",
+    "WeaponSwapAttackMixin"
   ],
   "injectors": {
     "defaultRequire": 0

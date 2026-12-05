@@ -29,6 +29,13 @@ import net.minecraft.util.math.Vec3d;
 import shama.addon.mixin.AccessorLocalPlayer;
 import shama.addon.mixin.HandledScreenAccessor;
 import shama.addon.pvp.Pvp.InputControl;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.hit.HitResult.Type;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.AttackRangeComponent;
+import net.minecraft.util.math.Box;
+import shama.addon.pvp.Pvp.Rotation;
+import shama.addon.pvp.PvpKit.CombatMacroLock;
 import shama.addon.pvp.Pvp.MeleeAttacks;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.component.type.PiercingWeaponComponent;
@@ -45,6 +52,7 @@ import shama.addon.pvp.Pvp.ServerRotation;
  *   hover totem     : with a container open, swaps the totem under your cursor into your offhand.
  *   jump reset      : jumps on the tick knockback lands, so you take less of it.
  *   knockback delay : takes some hits' knockback a random moment late.
+ *   triggerbot      : the old client's triggerbot — hits the enemy under your crosshair once your swing is charged.
  */
 public class CombatExtras extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -93,17 +101,39 @@ public class CombatExtras extends Module {
     private final Setting<WTapMode> wTapMode = sgWTap.add(new EnumSetting.Builder<WTapMode>().name("w-tap-mode").description("W Tap lets go of forward; S Tap also presses back for the moment.").defaultValue(WTapMode.W_Tap).visible(wTap::get).build());
     private final Setting<Integer> wTapHold = sgWTap.add(new IntSetting.Builder().name("w-tap-hold").description("Ticks to keep forward released.").defaultValue(1).range(1, 3).sliderRange(1, 3).visible(wTap::get).build());
 
+    public enum TbCrits {
+        Off("Off"), Smart("Smart"), Only("Only");
+
+        private final String label;
+
+        TbCrits(String label) { this.label = label; }
+
+        @Override public String toString() { return label; }
+    }
+
+    private final SettingGroup sgTb = settings.createGroup("Triggerbot");
+    private final Setting<Boolean> triggerbot = sgTb.add(new BoolSetting.Builder().name("triggerbot").description("Hit the enemy under your crosshair once your swing is fully charged, after a short reaction delay, timing crits when it can. You still aim; it only clicks.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.trigger.onEnable(); else this.trigger.onDisable(); } }).build());
+    private final Setting<Integer> tbReaction = sgTb.add(new IntSetting.Builder().name("tb-reaction").description("Ticks to wait after a new target comes under the crosshair before the first hit (a little random spread is added).").defaultValue(3).range(0, 10).sliderRange(0, 10).visible(triggerbot::get).build());
+    private final Setting<TbCrits> tbCrits = sgTb.add(new EnumSetting.Builder<TbCrits>().name("tb-crits").description("Off hits as soon as charged; Smart waits briefly for a crit when you are in the air or jumping; Only hits on crits alone.").defaultValue(TbCrits.Smart).visible(triggerbot::get).build());
+    private final Setting<Boolean> tbHoldAttack = sgTb.add(new BoolSetting.Builder().name("tb-hold-attack").description("Only hit while you are holding the attack button.").defaultValue(false).visible(triggerbot::get).build());
+    private final Setting<Boolean> tbPlayers = sgTb.add(new BoolSetting.Builder().name("tb-players").description("Hit players.").defaultValue(true).visible(triggerbot::get).build());
+    private final Setting<Boolean> tbHostiles = sgTb.add(new BoolSetting.Builder().name("tb-hostiles").description("Hit hostile mobs.").defaultValue(false).visible(triggerbot::get).build());
+    private final Setting<Boolean> tbInvisible = sgTb.add(new BoolSetting.Builder().name("tb-invisible").description("Hit invisible targets too.").defaultValue(false).visible(triggerbot::get).build());
+    private final Setting<Boolean> tbWeaponsOnly = sgTb.add(new BoolSetting.Builder().name("tb-weapons-only").description("Only hit while holding a sword, axe, mace or other melee weapon.").defaultValue(true).visible(triggerbot::get).build());
+
     private static volatile CombatExtras active;
+    private final Triggerbot trigger = new Triggerbot();
     private final FriendGuard guard = new FriendGuard();
     private final JumpReset jump = new JumpReset();
     private final KnockbackDelay kb = new KnockbackDelay();
     private final WTap tap = new WTap();
 
-    public CombatExtras() { super(shama.addon.ShamaAddon.COMBAT, "combat-extras++", "Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset and knockback delay."); }
+    public CombatExtras() { super(shama.addon.ShamaAddon.COMBAT, "combat-extras++", "Small combat helpers: bow-spam, auto-exp, fast XP, d-tap, W-tap, friend guard, hover totem, jump reset, knockback delay and a triggerbot."); }
 
     @Override
     public void onActivate() {
         active = this;
+        if (triggerbot.get()) trigger.onEnable();
         guard.lastHintAt = 0L;
         jump.pending = false;
         synchronized (kb.held) { kb.held.clear(); }
@@ -112,6 +142,7 @@ public class CombatExtras extends Module {
     @Override
     public void onDeactivate() {
         active = null;
+        if (triggerbot.get()) trigger.onDisable();
         tap.taps = 0;
         jump.pending = false;
         mc.execute(() -> kb.applyDue(true));
@@ -379,6 +410,12 @@ public class CombatExtras extends Module {
 
     // ------------------------------------------------------------------ fast xp and w tap
 
+    /** Triggerbot, last in the tick so the other combat helpers have had their turn first. */
+    @EventHandler(priority = meteordevelopment.orbit.EventPriority.LOWEST)
+    private void onTriggerbotTick(TickEvent.Pre event) {
+        if (triggerbot.get()) trigger.onTick();
+    }
+
     @EventHandler(priority = meteordevelopment.orbit.EventPriority.LOWEST)
     private void onFastXpTick(TickEvent.Pre event) {
         if (fastXp.get()) FastXp.onTick(fastXpDelay.get());
@@ -487,6 +524,191 @@ public class CombatExtras extends Module {
         private void apply() {
             InputControl.releaseForward(wTapMode.get() == WTapMode.S_Tap);
             this.taps--;
+        }
+    }
+
+    /** Triggerbot: the old client's triggerbot. Hits whatever enemy is under your crosshair once your swing is charged, after a human-like reaction delay. */
+    private final class Triggerbot {
+        private static final String CRITS_OFF = "Off";
+        private static final String CRITS_SMART = "Smart";
+        private static final String CRITS_ONLY = "Only";
+        private static final int TRACK_GRACE_TICKS = 4;
+        private static final int SMART_MAX_WAIT_TICKS = 12;
+
+
+
+
+
+
+
+        private int ticks;
+        private int trackedId = -1;
+        private int seenTick;
+        private int reactionDoneTick;
+        private int chargedTick = -1;
+        private int chargePause;
+        private int critWait;
+        private int critWaitTick = -1;
+
+
+            void onEnable() {
+            this.reset();
+        }
+
+            void onDisable() {
+            this.reset();
+        }
+
+        private void reset() {
+            this.ticks = 0;
+            this.trackedId = -1;
+            this.seenTick = 0;
+            this.reactionDoneTick = 0;
+            this.chargedTick = -1;
+            this.chargePause = 0;
+            this.critWait = 0;
+            this.critWaitTick = -1;
+        }
+        void onTick() {
+            this.ticks++;
+            MinecraftClient mc = MinecraftClient.getInstance();
+            ClientPlayerEntity player = mc.player;
+            if (!MeleeAttacks.canAct(mc)) {
+                this.trackedId = -1;
+            } else {
+                this.trackCharge(player);
+                EntityHitResult hit = MeleeAttacks.crosshairHit(mc);
+                if (tbHoldAttack.get() && this.trackedId != -1 && mc.crosshairTarget != null && mc.crosshairTarget.getType() == Type.MISS) {
+                    MeleeAttacks.takeAttackClicks(mc);
+                }
+
+                if (hit != null && hit.getEntity() instanceof LivingEntity target && this.isTarget(player, target)) {
+                    if (target.getId() != this.trackedId) {
+                        this.trackedId = target.getId();
+                        this.reactionDoneTick = this.ticks + tbReaction.get().intValue() + MeleeAttacks.spread(2);
+                    }
+
+                    this.seenTick = this.ticks;
+                    boolean smash = AttributeSwap.maceSmashReady(player, target);
+                    if (this.ticks >= this.reactionDoneTick && (smash || this.chargedTick >= 0 && this.ticks - this.chargedTick >= this.chargePause)) {
+                        if (!tbHoldAttack.get() || mc.options.attackKey.isPressed()) {
+                            if (!tbWeaponsOnly.get() || MeleeAttacks.isMeleeWeapon(player.getMainHandStack())) {
+                                if (!CombatMacroLock.heldByOther(CombatExtras.this) && !MeleeAttacks.wastedOnShield(player, target)) {
+                                    if (mc.attackCooldown <= 0 && !MeleeAttacks.clickPending(mc) && !MeleeAttacks.rightClickComing(mc) && !ServerRotation.pending()
+                                        )
+                                     {
+                                        boolean stabbing = player.getMainHandStack().contains(DataComponentTypes.PIERCING_WEAPON);
+                                        if (stabbing || smash || this.critsAllow(mc, player, target)) {
+                                            if (stabbing) {
+                                                hit = this.stabHit(player, target);
+                                                if (hit == null) {
+                                                    return;
+                                                }
+                                            }
+
+                                            if (stabbing ? MeleeAttacks.stab(mc, hit) : MeleeAttacks.attack(mc, hit)) {
+                                                this.chargedTick = -1;
+                                                if (smash) {
+                                                    AttributeSwap.maceNoteSmash();
+                                                }
+
+                                                MeleeAttacks.claimTick(mc);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (this.ticks - this.seenTick > 4) {
+                        this.trackedId = -1;
+                    }
+                }
+            }
+        }
+
+        private void trackCharge(ClientPlayerEntity player) {
+            if (MeleeAttacks.charge(player) < 1.0F) {
+                this.chargedTick = -1;
+            } else if (this.chargedTick < 0) {
+                this.chargedTick = this.ticks;
+                this.chargePause = MeleeAttacks.spread(1);
+            }
+        }
+
+        private EntityHitResult stabHit(ClientPlayerEntity player, LivingEntity target) {
+            Rotation sent = ServerRotation.sent();
+            if (sent == null) {
+                return null;
+            } else {
+                AttackRangeComponent range = player.getAttackRange();
+                Vec3d look = Vec3d.fromPolar(sent.pitch(), sent.yaw());
+                Vec3d eye = player.getEyePos();
+                Vec3d start = eye.add(look.multiply(range.getEffectiveMinRange(player)));
+                Vec3d end = eye.add(look.multiply(range.getEffectiveMaxRange(player) + Math.max(0.0, player.getMovement().dotProduct(look))));
+                float margin = range.comp_5262();
+                Vec3d at = target.getBoundingBox().expand(margin).raycast(eye, end).orElse(null);
+                if (at != null && MeleeAttacks.lineIsClear(player, eye, at)) {
+                    for (Entity entity : player.getEntityWorld().getOtherEntities(player, new Box(start, end).expand(1.0))) {
+                        if (entity != target
+                            && entity instanceof LivingEntity other
+                            && PiercingWeaponComponent.canHit(player, entity)
+                            && !this.isTarget(player, other)) {
+                            Box box = entity.getBoundingBox().expand(margin);
+                            if (box.contains(start) || box.raycast(start, end).isPresent()) {
+                                return null;
+                            }
+                        }
+                    }
+
+                    return new EntityHitResult(target, at);
+                } else {
+                    return null;
+                }
+            }
+        }
+
+        private boolean isTarget(ClientPlayerEntity self, LivingEntity entity) {
+            if (!MeleeAttacks.isEnemy(self, entity)) {
+                return false;
+            } else if (entity.isInvisible() && !tbInvisible.get()) {
+                return false;
+            } else {
+                return entity instanceof PlayerEntity ? tbPlayers.get() : tbHostiles.get() && MeleeAttacks.isHostile(entity);
+            }
+        }
+
+        private boolean critsAllow(MinecraftClient mc, ClientPlayerEntity player, LivingEntity target) {
+            String var4 = tbCrits.get().toString();
+
+            return switch (var4) {
+                case "Only" -> {
+                    if (MeleeAttacks.airborne(player) && player.isSprinting() && player.fallDistance > 0.0) {
+                        InputControl.dropSprint();
+                    }
+
+                    yield MeleeAttacks.wouldCrit(player, target);
+                }
+                case "Smart" -> {
+                    if (MeleeAttacks.wouldCrit(player, target)) {
+                        yield true;
+                    } else {
+                        boolean jumping = player.isOnGround() && mc.options.jumpKey.isPressed() && !player.isSprinting();
+                        if (!MeleeAttacks.critStance(player, target) && !jumping) {
+                            yield true;
+                        } else {
+                            if (this.critWaitTick != this.ticks - 1) {
+                                this.critWait = 0;
+                            }
+
+                            this.critWaitTick = this.ticks;
+                            yield this.critWait++ >= 12;
+                        }
+                    }
+                }
+                default -> true;
+            };
         }
     }
 }
