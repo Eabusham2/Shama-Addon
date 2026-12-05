@@ -14,6 +14,6 @@ public class ChatHudMixin {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true, require = 0)
     private void shama$hideChat(CallbackInfo ci) {
         HideChat m = Modules.get().get(HideChat.class);
-        if (m != null && m.isActive()) ci.cancel();
+        if (m != null && m.isActive() && m.hidesChat()) ci.cancel();
     }
 }

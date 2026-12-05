@@ -15,6 +15,7 @@
     "AccessorLocalPlayer",
     "AccessorMouseHandler",
     "AccessorMovementClientInput",
+    "AccessorNoInvLeakCreativeSlot",
     "AccessorOrderDialogScreen",
     "AccessorSkinChangeEntityRenderManager",
     "AccessorTriggerbotKeyMapping",
