@@ -23,6 +23,13 @@ public final class MirrorReplay {
         return distance > (catchingUp ? 2.0 : threshold);
     }
 
+    /** Fine alignment is separate from Baritone's coarse two-block arrival radius.
+     * Avoid oscillation from normal movement and collisions with a small hysteresis band. */
+    public static boolean needsAlignment(boolean aligned, double dx, double dy, double dz, boolean compareHeight) {
+        double tolerance = aligned ? 0.35 : 0.20;
+        return dx * dx + dz * dz > tolerance * tolerance || (compareHeight && Math.abs(dy) > 0.35);
+    }
+
     /** A remote player sends movement and pose, not their raw keyboard state. */
     public static Movement movement(double dx, double dz, double dy, float yaw, boolean wasGround,
                                     boolean ground, boolean swimming) {

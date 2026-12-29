@@ -111,7 +111,7 @@ public class Mirror extends Module {
         .name("baritone-catch-up").description("When the spot you are copying is further away than catch-up-distance, let Baritone walk you to it, around walls and obstacles. It only walks: no breaking or placing blocks, no bucket drops, no parkour jumps, and your own Baritone settings come back when you stop. Off, you head for their path and walk it the whole way.")
         .defaultValue(true).build());
     private final Setting<Integer> catchUp = sgMove.add(new IntSetting.Builder()
-        .name("catch-up-distance").description("How far away the spot you are copying can be before Baritone takes over to get you there. Copying resumes once you are within two blocks.")
+        .name("catch-up-distance").description("How far away the spot you are copying can be before Baritone takes over to get you there. Within two blocks, direct movement fine-aligns to the same position before copying.")
         .defaultValue(3).range(3, 64).sliderRange(3, 32).visible(useBaritone::get).build());
     private final Setting<Boolean> copyLook = sgMove.add(new BoolSetting.Builder()
         .name("copy-look").description("Look where they looked when you are with them, moving sideways or backwards as needed like you would yourself. Off, you look where you are walking.")
@@ -165,7 +165,7 @@ public class Mirror extends Module {
     private long lastRocketUsedTick = -100, consumedRocketTick = -1;
     private long lastPearlUsedTick = -100, consumedPearlTick = -1, pearlAimSince = -1, pearlWaitUntil = -1;
     private Vec3d pearlFrom;
-    private boolean baritoneOn, jumpToggle, acquired;
+    private boolean baritoneOn, jumpToggle, acquired, aligned;
     private long lastActionTick = -1;
     private boolean previousSwing;
     private int previousSwingTicks;
@@ -192,7 +192,7 @@ public class Mirror extends Module {
         pointer = 0; pearlScan = -1; tick = 0; lastSeenTick = 0; lastGoalTick = -100;
         lastRocketUsedTick = -100; consumedRocketTick = -1;
         lastPearlUsedTick = -100; consumedPearlTick = -1; pearlAimSince = -1; pearlWaitUntil = -1; pearlFrom = null;
-        baritoneOn = false; acquired = false; previousSwing = false; previousSwingTicks = 0; jumpToggle = false; lastActionTick = -1; followed = null; lastGoalX = Integer.MIN_VALUE; lastWorld = mc.world;
+        baritoneOn = false; acquired = false; aligned = false; previousSwing = false; previousSwingTicks = 0; jumpToggle = false; lastActionTick = -1; followed = null; lastGoalX = Integer.MIN_VALUE; lastWorld = mc.world;
         forgetRides();
         if (target.get().isBlank()) {
             Chat.error("[mirror] No player set. Use .mirror <player> or .shadow <player>.");
@@ -381,7 +381,7 @@ public class Mirror extends Module {
             lastWorld = mc.world;
             trail.clear(); seenProjectiles.clear(); pointer = 0; pearlScan = -1; followed = null;
             forgetRides();
-            acquired = false; previousSwing = false; previousSwingTicks = 0; lastActionTick = -1;
+            acquired = false; aligned = false; previousSwing = false; previousSwingTicks = 0; lastActionTick = -1;
             stopBaritone();
         }
 
@@ -421,6 +421,7 @@ public class Mirror extends Module {
         // you are steering yourself: stand aside until you let go
         if (pauseOnInput.get() && youAreMoving()) {
             acquired = false;
+            aligned = false;
             stopBaritone();
             handBackKeys();
             return;
@@ -451,6 +452,7 @@ public class Mirror extends Module {
         // Give Baritone exclusive movement ownership until arrival. No old actions during catch-up.
         if (canWalk && MirrorReplay.catchUp(!acquired || baritoneOn, distance, catchUp.get())) {
             acquired = false;
+            aligned = false;
             if (action != null) skipActions(action);
             if (useBaritone.get() && BaritoneUtils.IS_AVAILABLE && baritoneTo(MathHelper.floor(goal.x()),
                 MathHelper.floor(goal.y()), MathHelper.floor(goal.z()), walkingUnder)) return;
@@ -495,6 +497,7 @@ public class Mirror extends Module {
         Entity mine = mc.player.getVehicle();
         Ride want = action.ride();
         if (mine != null || (vehicles.get() && want != Ride.NONE)) {
+            aligned = false;
             if (ride(goal, want, mine)) return;
         } else {
             mountingSince = -1;
@@ -519,6 +522,7 @@ public class Mirror extends Module {
 
         // flying
         if (canFly && (action.glide() || gliding)) {
+            aligned = false;
             if (!gliding) {
                 // on the ground, jump; in the air, tap jump again to open the elytra
                 if (mc.player.isOnGround()) keys(false, false, false, false, true, false);
@@ -543,13 +547,29 @@ public class Mirror extends Module {
             return;
         }
 
-        // Near the target use their observed movement, not a synthetic walk-to-waypoint.
+        // Baritone brought us nearby; now converge on the exact sampled position using ordinary
+        // movement (not teleportation). Keep correcting drift instead of preserving a fixed offset.
+        boolean onGround = mc.player.isOnGround();
+        boolean compareHeight = onGround && action.ground() && !action.glide();
+        boolean correcting = MirrorReplay.needsAlignment(aligned, dx, dy, dz, compareHeight);
+        aligned = !correcting;
         var movement = action.movement();
         if (!copyLook.get()) { walk(goal.x(), goal.y(), goal.z(), action); return; }
         mc.player.setYaw(action.yaw()); mc.player.setPitch(action.pitch());
-        keys(movement.forward(), movement.back(), movement.left(), movement.right(),
-            movement.jump(), action.sneak());
-        mc.player.setSprinting(action.sprint() && !action.sneak());
+        if (correcting) {
+            // Move towards the sampled position while retaining the copied look, sneak and jump.
+            // At tiny horizontal error, do not jitter sideways while climbing/landing.
+            double horizontal = Math.hypot(dx, dz);
+            var correction = MirrorReplay.movement(horizontal > 0.12 ? dx : 0,
+                horizontal > 0.12 ? dz : 0, 0, action.yaw(), false, false, false);
+            boolean jump = movement.jump() || (onGround && dy > 0.35 && (horizontal > 0.12 || action.ground()))
+                || (mc.player.isTouchingWater() && dy > 0.12);
+            keys(correction.forward(), correction.back(), correction.left(), correction.right(), jump, action.sneak());
+            mc.player.setSprinting(!action.sneak() && correction.forward() && (action.sprint() || horizontal > 0.7));
+        } else {
+            keys(movement.forward(), movement.back(), movement.left(), movement.right(), movement.jump(), action.sneak());
+            mc.player.setSprinting(action.sprint() && !action.sneak());
+        }
         if (action.tick() > lastActionTick && action.swing() != null) mc.player.swingHand(action.swing());
         lastActionTick = action.tick();
     }

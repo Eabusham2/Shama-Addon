@@ -20,6 +20,12 @@ public class MirrorReplayTest {
         check(jump.jump() && !jump.forward(), "stationary jump");
         check(!MirrorReplay.movement(0, 0, -.1, 0, true, false, false).jump(), "walking off ledge isn't jump");
         check(MirrorReplay.movement(0, 0, .07, 0, false, false, true).jump(), "swim up");
-        System.out.println("13 replay checks passed");
+        check(MirrorReplay.needsAlignment(false, 1.8, 0, 0, true), "nearby is not aligned");
+        check(!MirrorReplay.needsAlignment(false, .15, 0, .1, true), "initial sub-block alignment");
+        check(!MirrorReplay.needsAlignment(true, .3, 0, 0, true), "avoid correction jitter");
+        check(MirrorReplay.needsAlignment(true, .6, 0, 0, true), "correct real positional drift");
+        check(MirrorReplay.needsAlignment(true, 0, .5, 0, true), "correct wrong ground height");
+        check(!MirrorReplay.needsAlignment(true, 0, .5, 0, false), "don't disrupt a jump in flight");
+        System.out.println("19 replay and alignment checks passed");
     }
 }
