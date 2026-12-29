@@ -68,6 +68,9 @@ jobs:
       - name: Make the wrapper executable
         run: chmod +x ./gradlew
 
+      - name: Check Mirror and Shadow replay
+        run: bash tools/check_mirror_replay.sh
+
       - name: Build
         run: ./gradlew build --stacktrace
 

@@ -43,6 +43,13 @@ public final class BaritoneBridge {
         catch (Throwable ignored) {}
     }
 
+    /** End the follow goal and clear Baritone's held movement keys before replay takes over. */
+    public static void stopFollowing() {
+        stop();
+        try { baritone().getInputOverrideHandler().clearAllKeys(); }
+        catch (Throwable ignored) {}
+    }
+
     /**
      * Keep Baritone's hands off the build while it walks. It never breaks anything, and it only
      * places its own blocks to pillar or bridge when that has been allowed.

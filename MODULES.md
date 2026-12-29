@@ -3189,8 +3189,8 @@ Copy another player — with them, or a set time behind along their path — wal
 
 - `baritone-catch-up` — *default `true`*  
   When the spot you are copying is further away than catch-up-distance, let Baritone walk you to it, around walls and obstacles. It only walks: no breaking or placing blocks, no bucket drops, no parkour jumps, and your own Baritone settings come back when you stop. Off, you head for their path and walk it the whole way.
-- `catch-up-distance` — *default `10`, hidden until enabled*  
-  How far away the spot you are copying can be before Baritone takes over to get you there. Copying resumes once you are back within half of this.
+- `catch-up-distance` — *default `3`, hidden until enabled*
+  How far away the spot you are copying can be before Baritone takes over to get you there. Copying resumes once you are within two blocks.
 - `copy-look` — *default `true`*  
   Look where they looked when you are with them, moving sideways or backwards as needed like you would yourself. Off, you look where you are walking.
 - `turn-speed` — *default `30`*  

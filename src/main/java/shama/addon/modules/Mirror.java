@@ -52,6 +52,7 @@ import net.minecraft.world.RaycastContext;
 import shama.addon.mixin.EntityPassengerInvoker;
 import shama.addon.util.BaritoneBridge;
 import shama.addon.util.Chat;
+import shama.addon.util.MirrorReplay;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -110,8 +111,8 @@ public class Mirror extends Module {
         .name("baritone-catch-up").description("When the spot you are copying is further away than catch-up-distance, let Baritone walk you to it, around walls and obstacles. It only walks: no breaking or placing blocks, no bucket drops, no parkour jumps, and your own Baritone settings come back when you stop. Off, you head for their path and walk it the whole way.")
         .defaultValue(true).build());
     private final Setting<Integer> catchUp = sgMove.add(new IntSetting.Builder()
-        .name("catch-up-distance").description("How far away the spot you are copying can be before Baritone takes over to get you there. Copying resumes once you are back within half of this.")
-        .defaultValue(10).range(3, 64).sliderRange(4, 32).visible(useBaritone::get).build());
+        .name("catch-up-distance").description("How far away the spot you are copying can be before Baritone takes over to get you there. Copying resumes once you are within two blocks.")
+        .defaultValue(3).range(3, 64).sliderRange(3, 32).visible(useBaritone::get).build());
     private final Setting<Boolean> copyLook = sgMove.add(new BoolSetting.Builder()
         .name("copy-look").description("Look where they looked when you are with them, moving sideways or backwards as needed like you would yourself. Off, you look where you are walking.")
         .defaultValue(true).build());
@@ -155,7 +156,7 @@ public class Mirror extends Module {
      */
     private record Sample(double x, double y, double z, float yaw, float pitch, boolean sneak, boolean sprint,
                           boolean glide, boolean ground, boolean rocket, boolean pearl, Ride ride,
-                          boolean tookRide, long tick) {}
+                          boolean tookRide, MirrorReplay.Movement movement, Hand swing, long tick) {}
 
     private final List<Sample> trail = new ArrayList<>();
     private final Set<Integer> seenProjectiles = new HashSet<>();
@@ -164,7 +165,10 @@ public class Mirror extends Module {
     private long lastRocketUsedTick = -100, consumedRocketTick = -1;
     private long lastPearlUsedTick = -100, consumedPearlTick = -1, pearlAimSince = -1, pearlWaitUntil = -1;
     private Vec3d pearlFrom;
-    private boolean baritoneOn, jumpToggle;
+    private boolean baritoneOn, jumpToggle, acquired;
+    private long lastActionTick = -1;
+    private boolean previousSwing;
+    private int previousSwingTicks;
     private int lastGoalX = Integer.MIN_VALUE, lastGoalY, lastGoalZ;
     private PlayerEntity followed;
     private ClientWorld lastWorld;
@@ -188,7 +192,7 @@ public class Mirror extends Module {
         pointer = 0; pearlScan = -1; tick = 0; lastSeenTick = 0; lastGoalTick = -100;
         lastRocketUsedTick = -100; consumedRocketTick = -1;
         lastPearlUsedTick = -100; consumedPearlTick = -1; pearlAimSince = -1; pearlWaitUntil = -1; pearlFrom = null;
-        baritoneOn = false; followed = null; lastGoalX = Integer.MIN_VALUE; lastWorld = mc.world;
+        baritoneOn = false; acquired = false; previousSwing = false; previousSwingTicks = 0; jumpToggle = false; lastActionTick = -1; followed = null; lastGoalX = Integer.MIN_VALUE; lastWorld = mc.world;
         forgetRides();
         if (target.get().isBlank()) {
             Chat.error("[mirror] No player set. Use .mirror <player> or .shadow <player>.");
@@ -207,7 +211,7 @@ public class Mirror extends Module {
 
     @Override
     public void onDeactivate() {
-        if (baritoneOn && BaritoneUtils.IS_AVAILABLE) BaritoneBridge.stop();
+        if (baritoneOn && BaritoneUtils.IS_AVAILABLE) BaritoneBridge.stopFollowing();
         if (BaritoneUtils.IS_AVAILABLE) BaritoneBridge.restoreWalkOnly();
         baritoneOn = false;
         if (stickSwapped) { InvUtils.swapBack(); stickSwapped = false; }
@@ -377,6 +381,7 @@ public class Mirror extends Module {
             lastWorld = mc.world;
             trail.clear(); seenProjectiles.clear(); pointer = 0; pearlScan = -1; followed = null;
             forgetRides();
+            acquired = false; previousSwing = false; previousSwingTicks = 0; lastActionTick = -1;
             stopBaritone();
         }
 
@@ -385,8 +390,21 @@ public class Mirror extends Module {
             lastSeenTick = tick;
             boolean[] shot = projectiles(t);
             Entity riding = t.getVehicle();
+            Sample prev = trail.isEmpty() ? null : trail.get(trail.size() - 1);
+            boolean consecutive = prev != null && prev.tick() == tick - 1;
+            double dx = consecutive ? t.getX() - prev.x() : 0;
+            double dy = consecutive ? t.getY() - prev.y() : 0;
+            double dz = consecutive ? t.getZ() - prev.z() : 0;
+            // Teleports and reacquisition are not keyboard movement.
+            if (dx * dx + dy * dy + dz * dz > 9) dx = dy = dz = 0;
+            var movement = MirrorReplay.movement(dx, dz, dy, t.getYaw(), consecutive && prev.ground(),
+                t.isOnGround(), t.isTouchingWater());
+            Hand swing = consecutive && t.handSwinging && (!previousSwing || t.handSwingTicks < previousSwingTicks)
+                ? t.preferredHand : null;
+            previousSwing = t.handSwinging;
+            previousSwingTicks = t.handSwingTicks;
             trail.add(new Sample(t.getX(), t.getY(), t.getZ(), t.getYaw(), t.getPitch(), t.isSneaking(), t.isSprinting(),
-                t.isGliding(), t.isOnGround(), shot[0], shot[1], rideOf(riding), tookTheirRide(t, riding), tick));
+                t.isGliding(), t.isOnGround(), shot[0], shot[1], rideOf(riding), tookTheirRide(t, riding), movement, swing, tick));
             if (trail.size() > 6000) {
                 trail.subList(0, 2000).clear();
                 pointer = Math.max(0, pointer - 2000);
@@ -402,52 +420,64 @@ public class Mirror extends Module {
 
         // you are steering yourself: stand aside until you let go
         if (pauseOnInput.get() && youAreMoving()) {
+            acquired = false;
             stopBaritone();
             handBackKeys();
             return;
         }
 
-        drive(pickGoal());
+        replay();
     }
 
-    /**
-     * The point of their path to head for. Shadow only uses points at least the delay old; Mirror can
-     * use all of it. Either way the pointer moves along the path as you reach each point, and skips
-     * ahead to whichever point you happen to be closest to, so a corner you cut is not walked back for.
-     * Mirror jumps straight to where they are now when that is too far to walk their path to and
-     * Baritone is what will take you there — unless a pearl they threw on the way is yours to copy.
-     */
-    private Sample pickGoal() {
-        int last = trail.size() - 1;
+    /** Navigation uses the live position for Mirror, delayed position for Shadow. Actions always
+     * use the time-selected sample, never the nearest waypoint or an undelayed future sample. */
+    private void replay() {
         boolean mirror = mode.get() == Mode.Mirror;
-        Entity rv = mc.player.getVehicle();
-        boolean baritoneWalks = useBaritone.get() && BaritoneUtils.IS_AVAILABLE && !mc.player.isGliding() && rv == null
-            && !(trail.get(last).glide() && canFly());
-        if (mirror && baritoneWalks && !pearlAhead() && dist2(trail.get(last)) > (double) catchUp.get() * catchUp.get()) {
-            pointer = last;
-            return trail.get(last);
+        long cutoff = tick - Math.round((mirror ? 0 : delay.get()) * 20);
+        int index = MirrorReplay.atOrBefore(trail.size(), i -> trail.get(i).tick(), cutoff);
+        if (!mirror && index < 0) { stopBaritone(); still(); return; }
+        Sample action = index < 0 ? null : trail.get(index);
+        Sample goal = mirror ? trail.get(trail.size() - 1) : action;
+        pointer = Math.max(0, index);
+        // Finish a pearl already thrown before considering a new walking goal.
+        if (pearlWaitUntil > tick && pearlFrom != null && mc.player.squaredDistanceTo(pearlFrom) < 9) {
+            stopBaritone(); still(); return;
         }
-
-        int newest = last;
-        if (!mirror) {
-            long cutoff = tick - Math.round(delay.get() * 20);
-            while (newest > 0 && trail.get(newest).tick() > cutoff) newest--;
+        pearlWaitUntil = -1;
+        double distance = Math.sqrt(dist2(goal));
+        boolean canWalk = !mc.player.hasVehicle() && !mc.player.isGliding() && !(goal.glide() && canFly());
+        boolean walkingUnder = goal.glide() && !canFly();
+        if (walkingUnder) distance = Math.hypot(goal.x() - mc.player.getX(), goal.z() - mc.player.getZ());
+        // Give Baritone exclusive movement ownership until arrival. No old actions during catch-up.
+        if (canWalk && MirrorReplay.catchUp(!acquired || baritoneOn, distance, catchUp.get())) {
+            acquired = false;
+            if (action != null) skipActions(action);
+            if (useBaritone.get() && BaritoneUtils.IS_AVAILABLE && baritoneTo(MathHelper.floor(goal.x()),
+                MathHelper.floor(goal.y()), MathHelper.floor(goal.z()), walkingUnder)) return;
+            stopBaritone();
+            walk(goal.x(), goal.y(), goal.z(), null);
+            return;
         }
-        if (pointer > newest) pointer = newest;
-
-        double best = dist2(trail.get(pointer));
-        int bestI = pointer;
-        for (int i = pointer + 1; i <= newest && i <= pointer + 200; i++) {
-            double d = dist2(trail.get(i));
-            if (d < best) { best = d; bestI = i; }
+        if (!acquired) {
+            acquired = true;
+            if (action != null) skipActionsBefore(action);
         }
-        pointer = bestI;
+        stopBaritone();
+        // A delayed stream must be filled, and a lost player must not cause an endless replay.
+        if (action == null || action.tick() != cutoff) { still(); mc.player.setSprinting(false); return; }
+        drive(goal, action);
+    }
 
-        // aim a little ahead along the path: a block on foot, further the faster you go
-        double ahead = mc.player.isGliding() ? Math.max(4, mc.player.getVelocity().length() * 8)
-            : rv != null ? Math.max(2.5, rv.getVelocity().horizontalLength() * 10) : 1;
-        while (pointer < newest && dist2(trail.get(pointer)) < ahead * ahead) pointer++;
-        return trail.get(pointer);
+    private void skipActions(Sample action) {
+        consumedRocketTick = consumedPearlTick = consumedTakeTick = lastActionTick = action.tick();
+        pearlScan = pointer;
+    }
+
+    private void skipActionsBefore(Sample action) {
+        consumedRocketTick = Math.max(consumedRocketTick, action.tick() - 1);
+        consumedPearlTick = Math.max(consumedPearlTick, action.tick() - 1);
+        consumedTakeTick = Math.max(consumedTakeTick, action.tick() - 1);
+        pearlScan = Math.max(pearlScan, pointer - 1);
     }
 
     /** Elytra on and flying allowed. */
@@ -460,15 +490,10 @@ public class Mirror extends Module {
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private void drive(Sample goal) {
-        // waiting for a pearl you threw to land
-        if (pearlWaitUntil > tick && pearlFrom != null && mc.player.squaredDistanceTo(pearlFrom) < 3 * 3) { still(); return; }
-        pearlWaitUntil = -1;
-
-        // getting on, driving, getting off: Mirror goes by what they are on now, Shadow by what they
-        // were on at this point of their path
+    private void drive(Sample goal, Sample action) {
+        // Getting on, driving, and getting off use the same time-selected action for both modes.
         Entity mine = mc.player.getVehicle();
-        Ride want = mode.get() == Mode.Mirror ? trail.get(trail.size() - 1).ride() : goal.ride();
+        Ride want = action.ride();
         if (mine != null || (vehicles.get() && want != Ride.NONE)) {
             if (ride(goal, want, mine)) return;
         } else {
@@ -481,7 +506,6 @@ public class Mirror extends Module {
         if (throwPearl()) return;
 
         double dx = goal.x() - mc.player.getX(), dy = goal.y() - mc.player.getY(), dz = goal.z() - mc.player.getZ();
-        double horiz = Math.sqrt(dx * dx + dz * dz), d3 = Math.sqrt(horiz * horiz + dy * dy);
         boolean gliding = mc.player.isGliding();
         boolean canFly = canFly();
 
@@ -493,30 +517,19 @@ public class Mirror extends Module {
             }
         }
 
-        // too far to copy directly: Baritone walks you there. If they are flying and you cannot,
-        // it walks underneath them instead.
-        boolean flyingWithoutYou = goal.glide() && !canFly;
-        boolean baritoneOk = useBaritone.get() && BaritoneUtils.IS_AVAILABLE && !gliding && (!goal.glide() || flyingWithoutYou);
-        double far = flyingWithoutYou ? horiz : d3;
-        if (baritoneOk && (far > catchUp.get() || (baritoneOn && far > catchUp.get() / 2.0))) {
-            baritoneTo(MathHelper.floor(goal.x()), MathHelper.floor(goal.y()), MathHelper.floor(goal.z()), flyingWithoutYou);
-            return;
-        }
-        stopBaritone();
-
         // flying
-        if (canFly && (goal.glide() || gliding)) {
+        if (canFly && (action.glide() || gliding)) {
             if (!gliding) {
                 // on the ground, jump; in the air, tap jump again to open the elytra
                 if (mc.player.isOnGround()) keys(false, false, false, false, true, false);
                 else { jumpToggle = !jumpToggle; keys(false, false, false, false, jumpToggle, false); }
-                turnTo(goal.yaw(), goal.pitch());
+                turnTo(action.yaw(), action.pitch());
                 return;
             }
             still();
             // steer at the point you are copying; when that is where they are now, a little ahead of them
             double ax = dx, ay = dy, az = dz;
-            if (pointer == trail.size() - 1 && followed != null) {
+            if (mode.get() == Mode.Mirror && pointer == trail.size() - 1 && followed != null) {
                 Vec3d v = followed.getVelocity();
                 ax += v.x * 6; ay += v.y * 6; az += v.z * 6;
             }
@@ -525,12 +538,20 @@ public class Mirror extends Module {
             // hold the pitch they held at that point, corrected a little toward the point itself,
             // so you glide like they glided instead of climbing where they had a rocket and you do not
             float aim = (float) -Math.toDegrees(Math.atan2(ay, Math.max(0.1, h)));
-            float pitch = goal.pitch() + MathHelper.clamp(aim - goal.pitch(), -15f, 15f);
+            float pitch = action.pitch() + MathHelper.clamp(aim - action.pitch(), -15f, 15f);
             turnTo(yaw, MathHelper.clamp(pitch, -90f, 90f));
             return;
         }
 
-        walk(goal.x(), goal.y(), goal.z(), goal);
+        // Near the target use their observed movement, not a synthetic walk-to-waypoint.
+        var movement = action.movement();
+        if (!copyLook.get()) { walk(goal.x(), goal.y(), goal.z(), action); return; }
+        mc.player.setYaw(action.yaw()); mc.player.setPitch(action.pitch());
+        keys(movement.forward(), movement.back(), movement.left(), movement.right(),
+            movement.jump(), action.sneak());
+        mc.player.setSprinting(action.sprint() && !action.sneak());
+        if (action.tick() > lastActionTick && action.swing() != null) mc.player.swingHand(action.swing());
+        lastActionTick = action.tick();
     }
 
     /**
@@ -568,28 +589,28 @@ public class Mirror extends Module {
     private void approach(double x, double y, double z) {
         double d = Math.sqrt(mc.player.squaredDistanceTo(x, y, z));
         if (useBaritone.get() && BaritoneUtils.IS_AVAILABLE && (d > catchUp.get() || (baritoneOn && d > 3))) {
-            baritoneTo(MathHelper.floor(x), MathHelper.floor(y), MathHelper.floor(z), false);
-            return;
+            if (baritoneTo(MathHelper.floor(x), MathHelper.floor(y), MathHelper.floor(z), false)) return;
         }
         stopBaritone();
         walk(x, y, z, null);
     }
 
-    private void baritoneTo(int gx, int gy, int gz, boolean columnOnly) {
+    private boolean baritoneTo(int gx, int gy, int gz, boolean columnOnly) {
         boolean moved = Math.abs(gx - lastGoalX) + Math.abs(gy - lastGoalY) + Math.abs(gz - lastGoalZ) > 3;
         // a new goal when they have moved on, or now and then when Baritone has given up
         if (!baritoneOn || moved || (!BaritoneBridge.busy() && tick - lastGoalTick > 20)) {
             BaritoneBridge.walkOnly();
-            if (columnOnly) BaritoneBridge.goXZ(gx, gz);
-            else BaritoneBridge.goNear(gx, gy, gz, 1);
+            boolean accepted = columnOnly ? BaritoneBridge.goXZ(gx, gz) : BaritoneBridge.goNear(gx, gy, gz, 1);
+            if (!accepted) { stopBaritone(); return false; }
             lastGoalX = gx; lastGoalY = gy; lastGoalZ = gz; lastGoalTick = tick;
         }
         if (!baritoneOn) handBackKeys();
         baritoneOn = true;
+        return true;
     }
 
     private void stopBaritone() {
-        if (baritoneOn) { BaritoneBridge.stop(); baritoneOn = false; }
+        if (baritoneOn) { BaritoneBridge.stopFollowing(); baritoneOn = false; handBackKeys(); }
     }
 
     // ---------------------------------------------------------------- vehicles
@@ -858,7 +879,7 @@ public class Mirror extends Module {
         Entity yours = mc.world.getEntityById(placedRideId);
         if (yours == null) return false;
 
-        int upto = mode.get() == Mode.Mirror ? trail.size() - 1 : pointer;
+        int upto = pointer;
         Sample took = null;
         for (int i = Math.max(0, upto - 300); i <= upto; i++) {
             Sample s = trail.get(i);
@@ -880,16 +901,6 @@ public class Mirror extends Module {
     }
 
     // ---------------------------------------------------------------- pearls and rockets
-
-    /** An unthrown pearl of theirs further along their path, with pearls of your own to copy it. */
-    private boolean pearlAhead() {
-        if (!pearls.get() || !InvUtils.findInHotbar(Items.ENDER_PEARL).found()) return false;
-        for (int i = Math.max(0, pearlScan + 1); i < trail.size(); i++) {
-            Sample s = trail.get(i);
-            if (s.pearl() && s.tick() > consumedPearlTick) return true;
-        }
-        return false;
-    }
 
     /** A pearl they threw from where you now are: throw one the same way, then wait for it to land. */
     private boolean throwPearl() {
