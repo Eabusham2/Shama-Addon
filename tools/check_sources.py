@@ -211,6 +211,23 @@ def check_mixins():
                 note(kind, cfg, f"{e} has no file")
 
 
+
+def check_vanilla_trident():
+    mixin = open(os.path.join(SRC, "shama", "addon", "mixin", "PvpInteractionManagerMixin.java")).read()
+    use = re.search(r"private ActionResult shama\$useItemRotation\(.*?\n    }", mixin, re.S)
+    release = re.search(r"private void shama\$releaseRotation\(.*?\n    }", mixin, re.S)
+    if not use or not re.search(r"if \(player\.getStackInHand\(hand\)\.isOf\(Items\.TRIDENT\)\)\s*\{\s*return .*?original\.call", use.group(0), re.S):
+        note("TRIDENT", "PvpInteractionManagerMixin", "trident use must bypass cached rotation")
+    if not release or not re.search(r"if \(player\.getActiveItem\(\)\.isOf\(Items\.TRIDENT\)\)\s*\{\s*original\.call.*?;\s*return;", release.group(0), re.S):
+        note("TRIDENT", "PvpInteractionManagerMixin", "trident release must invoke vanilla directly")
+    pvp = open(os.path.join(SRC, "shama", "addon", "pvp", "Pvp.java")).read()
+    can_rotate = re.search(r"public static boolean canRotate\(.*?\n        }", pvp, re.S)
+    if not can_rotate or "!(player.isUsingItem() && player.getActiveItem().isOf(Items.TRIDENT))" not in can_rotate.group(0):
+        note("TRIDENT", "Pvp.ServerRotation", "rotation substitution must stop during trident charge")
+    if "player == self && ServerRotation.engaged() && !ServerRotation.isSwapped()" not in mixin:
+        note("ROTATION", "PvpInteractionManagerMixin", "idle rotation manager must not cache normal item interactions")
+
+
 def main():
     for path in java_files(SRC):
         text = open(path, encoding="utf-8", errors="replace").read()
@@ -223,6 +240,7 @@ def main():
 
     check_registration()
     check_mixins()
+    check_vanilla_trident()
 
     if problems:
         print(f"{len(problems)} problem(s) found:\n")

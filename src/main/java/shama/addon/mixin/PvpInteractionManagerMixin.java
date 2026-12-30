@@ -11,6 +11,7 @@ import net.minecraft.component.type.AttackRangeComponent;
 import net.minecraft.component.type.PiercingWeaponComponent;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Items;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -40,6 +41,10 @@ public abstract class PvpInteractionManagerMixin {
         method = {"interactItem"}
     )
     private ActionResult shama$useItemRotation(PlayerEntity player, Hand hand, Operation<ActionResult> original) {
+        // A normal trident charge must use the actual player aim, not cached combat rotation.
+        if (player.getStackInHand(hand).isOf(Items.TRIDENT)) {
+            return original.call(player, hand);
+        }
         return this.shama$asSent(player, () -> (ActionResult)original.call(new Object[]{player, hand}));
     }
 
@@ -47,12 +52,17 @@ public abstract class PvpInteractionManagerMixin {
         method = {"stopUsingItem"}
     )
     private void shama$releaseRotation(PlayerEntity player, Operation<Void> original) {
+        // Vanilla computes Riptide velocity from the current yaw/pitch inside this call.
+        if (player.getActiveItem().isOf(Items.TRIDENT)) {
+            original.call(player);
+            return;
+        }
         this.shama$asSent(player, () -> (Void)original.call(new Object[]{player}));
     }
 
     private <T> T shama$asSent(PlayerEntity player, Supplier<T> call) {
         ClientPlayerEntity self = this.client.player;
-        if (player == self && !ServerRotation.isSwapped()) {
+        if (player == self && ServerRotation.engaged() && !ServerRotation.isSwapped()) {
             Rotation rotation = ServerRotation.commit(self);
             float yaw = self.getYaw();
             float pitch = self.getPitch();

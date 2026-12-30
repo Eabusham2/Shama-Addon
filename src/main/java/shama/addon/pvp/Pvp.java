@@ -165,7 +165,9 @@ public final class Pvp {
         }
 
         public static boolean canRotate(ClientPlayerEntity player) {
-            return !player.isGliding() && !player.isUsingRiptide() && !player.hasVehicle() && !player.isSwimming() && player.networkHandler.method_76760();
+            return !player.isGliding() && !player.isUsingRiptide()
+                && !(player.isUsingItem() && player.getActiveItem().isOf(Items.TRIDENT))
+                && !player.hasVehicle() && !player.isSwimming() && player.networkHandler.method_76760();
         }
 
         public static Rotation next(ClientPlayerEntity player, Rotation wanted) {
