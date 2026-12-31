@@ -44,7 +44,7 @@ import shama.addon.detect.HiddenPlayers.AntiVanishText;
  * auto-* helpers into one module.
  *
  *   auto-tool  : swap to the fastest applicable tool for whatever you're breaking.
- *   legit-auto-tool : the old client's auto tool, switching hotbar slots like a player and knowing shard pickaxes.
+ *   legit-auto-tool : an auto tool switching hotbar slots like a player and knowing shard pickaxes.
  *   auto-mount : right-click the nearest rideable (horse/camel/etc.) to mount it.
  *
  * (More auto-farm features fold in here as additional tickboxes.)
@@ -67,7 +67,7 @@ public class Autoer extends Module {
     private int armorTick;
 
     private final SettingGroup sgLt = settings.createGroup("Legit auto tool");
-    private final Setting<Boolean> legitTool = sgLt.add(new BoolSetting.Builder().name("legit-auto-tool").description("Use the old client's auto tool instead of auto-tool above: it only changes your hotbar slot like a player, with a short delay, knows DonutSMP shard pickaxes and drills, and goes back to your slot when you stop mining.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.legit.onEnable(); else this.legit.onDisable(); } }).build());
+    private final Setting<Boolean> legitTool = sgLt.add(new BoolSetting.Builder().name("legit-auto-tool").description("Use this instead of auto-tool above: it only changes your hotbar slot like a player, with a short delay, knows DonutSMP shard pickaxes and drills, and goes back to your slot when you stop mining.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.legit.onEnable(); else this.legit.onDisable(); } }).build());
     private final Setting<Boolean> ltDrill = sgLt.add(new BoolSetting.Builder().name("drill-instabreak").description("Switch to a netherite pickaxe or shard pickaxe when it breaks the block instantly.").defaultValue(true).visible(legitTool::get).build());
     private final Setting<Boolean> ltDelayed = sgLt.add(new BoolSetting.Builder().name("switch-delay").description("Wait 2 ticks before each switch, like a player would.").defaultValue(true).visible(legitTool::get).build());
 
@@ -218,7 +218,7 @@ public class Autoer extends Module {
         if (legitTool.get()) legit.onTick();
     }
 
-    /** Legit auto tool: the old client's auto tool. Only switches hotbar slots the way a player would, after a short delay, picks DonutSMP shard pickaxes and drills that instabreak, and switches back when you stop. */
+    /** Legit auto tool. Only switches hotbar slots the way a player would, after a short delay, picks DonutSMP shard pickaxes and drills that instabreak, and switches back when you stop. */
     private final class LegitTool {
         private static final int SWITCH_DELAY_TICKS = 2;
         private static final String SHARD_NAME = "shard pickaxe";

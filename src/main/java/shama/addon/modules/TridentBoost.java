@@ -9,14 +9,14 @@ import net.minecraft.util.math.Vec3d;
 
 /**
  * TridentBoost++ — launch in your look direction with a riptide trident, without needing water/rain. Hold a trident and press use.
- * Trident util (from the old client) instead lets the game's own riptide work out of water and charge faster.
+ * Trident util instead lets the game's own riptide work out of water and charge faster.
  */
 public class TridentBoost extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
     private final Setting<Double> power = sg.add(new DoubleSetting.Builder().name("power").description("Strength of the effect.").defaultValue(2.5).min(0.5).sliderRange(1, 5).build());
 
     private final SettingGroup sgUtil = settings.createGroup("Trident util");
-    private final Setting<Boolean> tridentUtil = sgUtil.add(new BoolSetting.Builder().name("trident-util").description("The old client's trident util: use riptide out of water and charge tridents faster, the normal way through the game.").defaultValue(false).build());
+    private final Setting<Boolean> tridentUtil = sgUtil.add(new BoolSetting.Builder().name("trident-util").description("Use riptide out of water and charge tridents faster, the normal way through the game.").defaultValue(false).build());
     private final Setting<Double> chargeScale = sgUtil.add(new DoubleSetting.Builder().name("charge-scale").description("Share of the normal charge time a throw or riptide needs. 0 needs almost none.").defaultValue(0).range(0, 1).sliderRange(0, 1).decimalPlaces(1).visible(tridentUtil::get).build());
     private final Setting<Boolean> noWater = sgUtil.add(new BoolSetting.Builder().name("no-water").description("Allow riptide without water or rain.").defaultValue(true).visible(tridentUtil::get).build());
 

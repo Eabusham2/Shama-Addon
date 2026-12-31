@@ -1717,7 +1717,7 @@ public final class Crystal {
             }
         }
 
-        /** Hands entity-status packets to the client thread at the next tick, where the old client applied them. */
+        /** Hands entity-status packets to the client thread at the next tick, where the crystal code expects them. */
         public static final class Hook {
             public static final Hook INSTANCE = new Hook();
             private final Bridge.Inbox inbox = new Bridge.Inbox();

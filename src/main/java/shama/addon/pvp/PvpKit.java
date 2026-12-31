@@ -860,7 +860,7 @@ public final class PvpKit {
         }
     }
 
-    /** The old client's combat target: the living thing you last hit, remembered for a while. Fed by its Hook. */
+    /** Combat target: the living thing you last hit, remembered for a while. Fed by its Hook. */
     public static final class CombatTarget {
         private static final long MEMORY_CAP_MS = 30000L;
         private static LivingEntity lastHit;
@@ -896,7 +896,7 @@ public final class PvpKit {
             }
         }
 
-        /** Listens for your attacks and ticks, the way the old client installed it at start-up. */
+        /** Listens for your attacks and ticks. Installed at start-up. */
         public static final class Hook {
             public static final Hook INSTANCE = new Hook();
 

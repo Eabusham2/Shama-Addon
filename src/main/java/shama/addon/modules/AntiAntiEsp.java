@@ -208,7 +208,7 @@ public class AntiAntiEsp extends Module {
     }
 
     private final SettingGroup sgLeak = settings.createGroup("Leak ESP");
-    private final Setting<Boolean> leakEsp = sgLeak.add(new BoolSetting.Builder().name("leak-esp").description("The old client's block entity debug: box every block entity the server lets slip, in chunk data and updates, and blocks it hides but still gives away through chest and crafter events, sounds and light. Captured all the time, shown while this is on.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.leaks.onEnable(); else this.leaks.onDisable(); } }).build());
+    private final Setting<Boolean> leakEsp = sgLeak.add(new BoolSetting.Builder().name("leak-esp").description("Box every block entity the server lets slip, in chunk data and updates, and blocks it hides but still gives away through chest and crafter events, sounds and light. Captured all the time, shown while this is on.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.leaks.onEnable(); else this.leaks.onDisable(); } }).build());
     private final Setting<LeakDetection> leakDetection = sgLeak.add(new EnumSetting.Builder<LeakDetection>().name("leak-detection").description("Which heights to show: everywhere, or only below 0, -20 or -30.").defaultValue(LeakDetection.All).visible(leakEsp::get).onChanged(v -> this.leaks.resync()).build());
     private final Setting<Boolean> leakBlockFilter = sgLeak.add(new BoolSetting.Builder().name("leak-block-filter").description("Only show the blocks in the list below.").defaultValue(false).visible(leakEsp::get).onChanged(v -> this.leaks.resync()).build());
     private final Setting<List<Block>> leakBlocks = sgLeak.add(new BlockListSetting.Builder().name("leak-blocks").description("Blocks to show when the block filter is on.").defaultValue(Blocks.CHEST, Blocks.TRAPPED_CHEST, Blocks.BARREL, Blocks.SHULKER_BOX, Blocks.ENDER_CHEST, Blocks.HOPPER, Blocks.SPAWNER, Blocks.CRAFTER).visible(() -> leakEsp.get() && leakBlockFilter.get()).onChanged(v -> this.leaks.resync()).build());
@@ -225,7 +225,7 @@ public class AntiAntiEsp extends Module {
     private final Setting<SettingColor> leakTracerColor = sgLeak.add(new ColorSetting.Builder().name("leak-tracer-color").description("Tracer colour when the custom tracer colour is on.").defaultValue(new SettingColor(255, 255, 255, 255)).visible(() -> leakEsp.get() && leakTracers.get() && leakCustomTracerColor.get()).build());
 
     private final SettingGroup sgStorage = settings.createGroup("Storage ESP bypass");
-    private final Setting<Boolean> storageEsp = sgStorage.add(new BoolSetting.Builder().name("storage-esp-bypass").description("The old client's Storage ESP Bypass: boxes chests, ender chests, shulker boxes, spawners, furnaces, barrels, enchanting tables and hoppers. It finds them from the block states in chunk data as well as from block entities, so storage the server strips the block entity from still shows, and it remembers each one in this dimension until the block is broken.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.storage.onEnable(); else this.storage.onDisable(); } }).build());
+    private final Setting<Boolean> storageEsp = sgStorage.add(new BoolSetting.Builder().name("storage-esp-bypass").description("Boxes chests, ender chests, shulker boxes, spawners, furnaces, barrels, enchanting tables and hoppers. It finds them from the block states in chunk data as well as from block entities, so storage the server strips the block entity from still shows, and it remembers each one in this dimension until the block is broken.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.storage.onEnable(); else this.storage.onDisable(); } }).build());
     private final Setting<ShapeMode> storageShape = sgStorage.add(new EnumSetting.Builder<ShapeMode>().name("storage-shape-mode").description("Draw the storage boxes as lines, sides or both.").defaultValue(ShapeMode.Both).visible(storageEsp::get).build());
     private final Setting<Double> storageFillAlpha = sgStorage.add(new DoubleSetting.Builder().name("storage-fill-alpha").description("How solid the box sides are, from 0 (clear) to 1 (solid).").defaultValue(0.25).range(0, 1).sliderRange(0, 1).decimalPlaces(2).visible(storageEsp::get).build());
     private final Setting<Double> storageRange = sgStorage.add(new DoubleSetting.Builder().name("storage-range").description("Furthest storage block to draw, in blocks.").defaultValue(256).range(16, 2048).sliderRange(16, 512).visible(storageEsp::get).build());
@@ -464,7 +464,7 @@ public class AntiAntiEsp extends Module {
         return serverDistance > 0 ? found.size() + " (server " + serverDistance + ")" : Integer.toString(found.size());
     }
 
-    // ------------------------------------------------------------------ leak ESP (the old client's block entity debug)
+    // ------------------------------------------------------------------ leak ESP
 
     @EventHandler
     private void onLeakTick(TickEvent.Pre event) {
@@ -486,7 +486,7 @@ public class AntiAntiEsp extends Module {
         if (leakEsp.get()) leaks.onRender3D(event);
     }
 
-    // ------------------------------------------------------------------ storage ESP bypass (the old client's Storage ESP Bypass)
+    // ------------------------------------------------------------------ storage ESP bypass
 
     @EventHandler
     private void onStorageTick(TickEvent.Pre event) {

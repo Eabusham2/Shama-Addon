@@ -51,7 +51,7 @@ public class Freecam extends Module {
 
     private final Setting<Boolean> verticalLook = sgGeneral.add(new BoolSetting.Builder()
         .name("vertical-affects-look")
-        .description("Apply it to the up-and-down part of flying where you look, too. Leave this off if you want flying forward to feel exactly as before and only the jump and sneak keys to be quicker.")
+        .description("Apply it to the up-and-down part of flying where you look, too. Leave this off if you want flying forward to feel normal and only the jump and sneak keys to be quicker.")
         .defaultValue(false).build());
 
     private final Setting<Boolean> scrollRemembers = sgGeneral.add(new BoolSetting.Builder()
@@ -61,7 +61,7 @@ public class Freecam extends Module {
 
     private final Setting<Click> clickAction = sgGeneral.add(new EnumSetting.Builder<Click>()
         .name("click-action")
-        .description("What a mouse click does while the camera is out. Your body is not where the camera is, so a click used to swing at whatever happened to be in front of the camera, which is usually thin air. Ignore drops the click entirely; Real Body mines and uses where your actual character is looking, which is what you would get with the camera closed.")
+        .description("What a mouse click does while the camera is out. Your body is not where the camera is, so a plain click would swing at whatever is in front of the camera, which is usually thin air. Ignore drops the click entirely; Real Body mines and uses where your actual character is looking, which is what you would get with the camera closed.")
         .defaultValue(Click.RealBody).build());
 
     private final Setting<Boolean> holdToMine = sgGeneral.add(new BoolSetting.Builder()
@@ -97,7 +97,7 @@ public class Freecam extends Module {
     private final Setting<Boolean> mineAtCharacter = sgGeneral.add(new BoolSetting.Builder()
         .name("mine-at-character").description("A mouse press in freecam mines/interacts where your CHARACTER looks, not the camera.").defaultValue(true).build());
 
-    // Requested extras
+    // Extra options
     private final Setting<Boolean> reloadChunks = sgExtra.add(new BoolSetting.Builder()
         .name("reload-chunks").description("Reload all chunks when freecam toggles (fixes render gaps).").defaultValue(false).build());
     private final Setting<Boolean> showHands = sgExtra.add(new BoolSetting.Builder()
@@ -111,11 +111,11 @@ public class Freecam extends Module {
 
     private final SettingGroup sgChunks = settings.createGroup("Follow chunks");
     private final Setting<Boolean> followChunks = sgChunks.add(new BoolSetting.Builder()
-        .name("follow-chunks").description("The old client's freecam chunk follow: move the client's chunk centre with the camera and widen the load distance as you fly out, so terrain keeps showing far from your body.").defaultValue(false).build());
+        .name("follow-chunks").description("Move the client's chunk centre with the camera and widen the load distance as you fly out, so terrain keeps showing far from your body.").defaultValue(false).build());
     private final Setting<Integer> chunkDistance = sgChunks.add(new IntSetting.Builder()
         .name("chunk-distance").description("Chunks to keep around the camera before the centre moves half way toward it.").defaultValue(12).range(2, 32).sliderRange(2, 32).visible(followChunks::get).build());
 
-    // Chunk follow state (from the old client).
+    // Chunk follow state.
     private ChunkPos chunkFocus;
     private int chunkRadius = -1;
     private boolean chunksFollowed;
@@ -338,7 +338,7 @@ public class Freecam extends Module {
     public float getFreecamYaw() { return yaw; }
     public float getFreecamPitch() { return pitch; }
 
-    // ------------------------------------------------------------------ follow chunks (the old client's freecam)
+    // ------------------------------------------------------------------ follow chunks
 
     @EventHandler
     private void onFollowChunks(TickEvent.Post event) {

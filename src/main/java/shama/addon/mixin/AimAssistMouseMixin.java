@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import shama.addon.modules.CombatExtras;
 
-/** combat-extras++ aim assist: adds a small extra turn to your own mouse turn, the way the old client did. */
+/** combat-extras++ aim assist: adds a small extra turn to your own mouse turn. */
 @Mixin(Mouse.class)
 public abstract class AimAssistMouseMixin {
     @WrapOperation(

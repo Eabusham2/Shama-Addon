@@ -114,7 +114,7 @@ import net.minecraft.world.gen.noise.BuiltinNoiseParameters;
 import net.minecraft.world.gen.noise.NoiseConfig;
 import net.minecraft.world.gen.placementmodifier.PlacementModifier;
 
-/** The old client's seed scanner, used by chunk-finder++ chunk scanner: it rebuilds the terrain, ores and decorations a chunk should have from the world seed, so blocks that differ from it stand out as player-made. */
+/** Seed scanner, used by chunk-finder++ chunk scanner: it rebuilds the terrain, ores and decorations a chunk should have from the world seed, so blocks that differ from it stand out as player-made. */
 public final class SeedScan {
     private SeedScan() {
     }

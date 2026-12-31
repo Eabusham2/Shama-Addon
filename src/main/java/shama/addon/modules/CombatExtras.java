@@ -54,7 +54,7 @@ import shama.addon.pvp.PvpKit;
  *   hover totem     : with a container open, swaps the totem under your cursor into your offhand.
  *   jump reset      : jumps on the tick knockback lands, so you take less of it.
  *   knockback delay : takes some hits' knockback a random moment late.
- *   triggerbot      : the old client's triggerbot — hits the enemy under your crosshair once your swing is charged.
+ *   triggerbot      : hits the enemy under your crosshair once your swing is charged.
  */
 public class CombatExtras extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -127,7 +127,7 @@ public class CombatExtras extends Module {
     private final Triggerbot trigger = new Triggerbot();
 
     private final SettingGroup sgAim = settings.createGroup("Aim assist");
-    private final Setting<Boolean> aimAssist = sgAim.add(new BoolSetting.Builder().name("aim-assist").description("The old client's aim assist: while you move the mouse, eases your crosshair onto the nearest enemy player in range at a slightly random pace. It only adds to your own mouse movement, never turns you against it, and stops while you mine or use an item.").defaultValue(false).onChanged(v -> { if (!v) this.assist.follow(null); }).build());
+    private final Setting<Boolean> aimAssist = sgAim.add(new BoolSetting.Builder().name("aim-assist").description("While you move the mouse, eases your crosshair onto the nearest enemy player in range at a slightly random pace. It only adds to your own mouse movement, never turns you against it, and stops while you mine or use an item.").defaultValue(false).onChanged(v -> { if (!v) this.assist.follow(null); }).build());
     private final Setting<Double> aimRange = sgAim.add(new DoubleSetting.Builder().name("aim-range").description("How far away a player can be, in blocks.").defaultValue(4.0).range(3, 6).sliderRange(3, 6).decimalPlaces(1).visible(aimAssist::get).build());
     private final Setting<Integer> aimFov = sgAim.add(new IntSetting.Builder().name("aim-fov").description("How wide a cone in front of you to pick players from, in degrees.").defaultValue(60).range(10, 180).sliderRange(10, 180).visible(aimAssist::get).build());
     private final Setting<Integer> aimSpeed = sgAim.add(new IntSetting.Builder().name("aim-speed").description("Most it turns your view, in degrees per second.").defaultValue(60).range(10, 180).sliderRange(10, 180).visible(aimAssist::get).build());
@@ -476,7 +476,7 @@ public class CombatExtras extends Module {
         if (m != null && m.wTap.get()) m.tap.afterStab();
     }
 
-    /** The old client's FastXP: cuts the right-click delay while you hold use with experience bottles. */
+    /** Fast XP: cuts the right-click delay while you hold use with experience bottles. */
     private static final class FastXp {
         static void onTick(int delay) {
             MinecraftClient mc = MinecraftClient.getInstance();
@@ -506,7 +506,7 @@ public class CombatExtras extends Module {
         }
     }
 
-    /** The old client's W tap: resets your sprint right after a sprint hit so the next hit knocks back too. */
+    /** W tap: resets your sprint right after a sprint hit so the next hit knocks back too. */
     private final class WTap {
         private boolean sprintHit;
         private int taps;
@@ -559,7 +559,7 @@ public class CombatExtras extends Module {
         }
     }
 
-    /** Triggerbot: the old client's triggerbot. Hits whatever enemy is under your crosshair once your swing is charged, after a human-like reaction delay. */
+    /** Triggerbot. Hits whatever enemy is under your crosshair once your swing is charged, after a human-like reaction delay. */
     private final class Triggerbot {
         private static final String CRITS_OFF = "Off";
         private static final String CRITS_SMART = "Smart";
@@ -744,7 +744,7 @@ public class CombatExtras extends Module {
         }
     }
 
-    /** Aim assist: the old client's aim assist. Eases the crosshair onto the nearest enemy player while you move the mouse. */
+    /** Aim assist. Eases the crosshair onto the nearest enemy player while you move the mouse. */
     private final class AimAssist {
         private static final long LAST_HIT_MS = 1500L;
         private static final double STICK_RANGE = 0.5;

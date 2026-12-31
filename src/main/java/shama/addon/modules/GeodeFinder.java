@@ -254,7 +254,7 @@ public class GeodeFinder extends Module {
     private java.util.concurrent.ExecutorService scanner;
 
     public enum AbMethod {
-        Bypass("Bypass"), Light("Light"), ANBS_Scan("ANBS+ Scan");
+        Bypass("Bypass"), Light("Light"), Glow_Scan("Glow scan");
 
         private final String label;
 
@@ -264,9 +264,9 @@ public class GeodeFinder extends Module {
     }
 
     private final SettingGroup sgAb = settings.createGroup("Amethyst bypass");
-    private final Setting<Boolean> amethystBypass = sgAb.add(new BoolSetting.Builder().name("amethyst-bypass").description("The old client's amethyst bypass: box amethyst geodes that anti-xray hides. Bypass reads the blocks the server still sends, Light reads the light amethyst gives off, and ANBS+ Scan clusters glowing cells.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.bypass.onEnable(); else this.bypass.onDisable(); } }).build());
-    private final Setting<AbMethod> abMethod = sgAb.add(new EnumSetting.Builder<AbMethod>().name("bypass-method").description("Bypass reads the blocks the server still sends; Light reads the light amethyst gives off; ANBS+ Scan clusters glowing cells.").defaultValue(AbMethod.Bypass).visible(amethystBypass::get).build());
-    private final Setting<Integer> abMinCells = sgAb.add(new IntSetting.Builder().name("bypass-min-cells").description("Fewest glowing cells for the ANBS+ scan to call it a geode.").defaultValue(12).range(1, 100).sliderRange(1, 100).visible(() -> amethystBypass.get() && (abMethod.get() == AbMethod.ANBS_Scan)).build());
+    private final Setting<Boolean> amethystBypass = sgAb.add(new BoolSetting.Builder().name("amethyst-bypass").description("Box amethyst geodes that anti-xray hides. Bypass reads the blocks the server still sends, Light reads the light amethyst gives off, and Glow scan clusters glowing cells.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.bypass.onEnable(); else this.bypass.onDisable(); } }).build());
+    private final Setting<AbMethod> abMethod = sgAb.add(new EnumSetting.Builder<AbMethod>().name("bypass-method").description("Bypass reads the blocks the server still sends; Light reads the light amethyst gives off; Glow scan clusters glowing cells.").defaultValue(AbMethod.Bypass).visible(amethystBypass::get).build());
+    private final Setting<Integer> abMinCells = sgAb.add(new IntSetting.Builder().name("bypass-min-cells").description("Fewest glowing cells for the glow scan to call it a geode.").defaultValue(12).range(1, 100).sliderRange(1, 100).visible(() -> amethystBypass.get() && (abMethod.get() == AbMethod.Glow_Scan)).build());
     private final Setting<Boolean> abTracer = sgAb.add(new BoolSetting.Builder().name("bypass-tracer").description("Draw a tracer to each geode found.").defaultValue(false).visible(amethystBypass::get).build());
 
     private final AmethystBypass bypass = new AmethystBypass();
@@ -453,7 +453,7 @@ public class GeodeFinder extends Module {
         int pct = growable == 0 ? 100 : (grown * 100) / growable;
         boolean suspicious = pct <= grownPercent.get();
 
-        // The gift's model, and the reason its bypass works: finds ACCUMULATE. A rescan that comes
+        // Finds ACCUMULATE, which is why the bypass works. A rescan that comes
         // back partial, because the server is hiding some of it, must never overwrite what we already
         // know. Only an explicit block update removes anything.
         if (lookBypass.get()) {
@@ -662,13 +662,13 @@ public class GeodeFinder extends Module {
         if (amethystBypass.get()) bypass.onRender3D(event);
     }
 
-    /** Amethyst bypass: the old client's amethyst bypass. Finds amethyst geodes that anti-xray hides, from the blocks the server still sends, from the light amethyst gives off, or with a cell scan, inside the performance++ budget. */
+    /** Amethyst bypass. Finds amethyst geodes that anti-xray hides, from the blocks the server still sends, from the light amethyst gives off, or with a cell scan, inside the performance++ budget. */
     private final class AmethystBypass {
         private static final int COLOR = -3636481;
         private static final float LINE_WIDTH = 1.5F;
         private static final int RESCAN_TICKS = 20;
         private static final long BUDGET_NANOS = 2000000L;
-        private static final String ANBS_SCAN = "ANBS+ Scan";
+        private static final String GLOW_SCAN = "Glow scan";
         private static final int MAX_GLOW_MARKS = 200;
         private static final int FULL_REFRESH_TICKS = 600;
 
@@ -767,7 +767,7 @@ public class GeodeFinder extends Module {
                             this.bypassScanned.add(pos.toLong());
                         } else {
                             this.chunkFound.clear();
-                            if ((abMethod.get() == AbMethod.ANBS_Scan)) {
+                            if ((abMethod.get() == AbMethod.Glow_Scan)) {
                                 this.collectGlow(level, chunk, this.chunkFound);
                             } else {
                                 AmethystLight.scanSources(level, chunk, (packed, light) -> this.chunkFound.add(packed));

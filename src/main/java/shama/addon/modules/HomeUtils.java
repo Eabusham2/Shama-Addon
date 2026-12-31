@@ -37,7 +37,7 @@ import java.util.Map;
 /**
  * Home Utils++ — merged from the several home-setter variants. Saves named coordinate
  * "homes" and can auto-walk toward the selected one. Homes persist for the session.
- * Coord snapper (from the old client) copies the coordinates you look at or stand on with one key.
+ * Coord snapper copies the coordinates you look at or stand on with one key.
  */
 public class HomeUtils extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -104,7 +104,7 @@ public class HomeUtils extends Module {
     @Override public void onDeactivate() { if (mc.options != null) mc.options.forwardKey.setPressed(false); target = null; }
     @Override public String getInfoString() { return homes.size() + " homes"; }
 
-    /** Coord snapper: the old client's coord snapper. One key copies the coordinates of the block you look at (or stand on) to the clipboard, and can post them to a Discord webhook. */
+    /** Coord snapper. One key copies the coordinates of the block you look at (or stand on) to the clipboard, and can post them to a Discord webhook. */
     private final class CoordSnapper {
         private static final String TARGET_LOOKED_AT = "Looked At";
         private static final String TARGET_OWN_POSITION = "Own Position";

@@ -60,7 +60,7 @@ import shama.addon.util.Bridge;
  * per activation). Anchor: place -> charge -> break a respawn anchor at your crosshair.
  * WindPearl: throw an ender pearl then a wind charge to launch after it.
  *
- * The old client's anchor macro, crystal macro and key throw are here too. With any of them on, the module
+ * The anchor macro, crystal macro and key throw are here too. With any of them on, the module
  * stays on and runs them from right-click and their own keys instead of firing the one-shot macro.
  */
 public class CombatMacros extends Module {
@@ -135,7 +135,7 @@ public class CombatMacros extends Module {
         applied.clear();
     }
 
-    /** With any of the old client's macros on, the module stays on and runs them instead of the one-shot macro. */
+    /** With the anchor macro, crystal macro or key throw on, the module stays on and runs them instead of the one-shot macro. */
     private boolean holdMacros() {
         return anchorMacro.get() || crystalMacro.get() || keyThrow.get();
     }
@@ -203,7 +203,7 @@ public class CombatMacros extends Module {
         if (keyThrow.get()) keys.onMouse(event);
     }
 
-    /** Anchor macro: the old client's anchor macro. Places, charges and detonates respawn anchors on right-click, guarding the blast with glowstone and keeping off loot. */
+    /** Anchor macro. Places, charges and detonates respawn anchors on right-click, guarding the blast with glowstone and keeping off loot. */
     private final class AnchorMacro {
         private static final String SINGLE = "Single";
         private static final String DOUBLE = "Double";
@@ -717,7 +717,7 @@ public class CombatMacros extends Module {
         }
     }
 
-    /** Crystal macro: the old client's crystal macro. Breaks and places crystals while you hold right-click, with auto obsidian, a self-damage cap and a human pace. */
+    /** Crystal macro. Breaks and places crystals while you hold right-click, with auto obsidian, a self-damage cap and a human pace. */
     private final class CrystalMacro {
         private static final int COUNTER_CAP = 1000;
         private static final int WEAPON_SETTLE_TICKS = 2;
@@ -1070,7 +1070,7 @@ public class CombatMacros extends Module {
         }
     }
 
-    /** Key throw: the old client's key throw. A key throws an ender pearl or a wind charge and swaps back. */
+    /** Key throw. A key throws an ender pearl or a wind charge and swaps back. */
     private final class KeyThrow {
         private static final int BUFFER_TICKS = 10;
 

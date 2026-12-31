@@ -38,10 +38,10 @@ import net.minecraft.world.debug.gizmo.VisibilityConfigurable;
 import shama.addon.mixin.AccessorBlockOverlayGameRenderer;
 
 /**
- * Block Overlay++ — the old client's block overlay. Replaces the thin vanilla outline on the block you look at with a
+ * Block Overlay++. Replaces the thin vanilla outline on the block you look at with a
  * smooth, animated outline and fill: it glides between blocks, fades in and out, fills up as you mine, and can flow
  * through colours. Double blocks (doors, beds, double chests) are outlined as one. Drawn with the game's own gizmo
- * lines, so the width and glow look the way they did in the old client.
+ * lines, which can be wider than Meteor's and glow.
  */
 public class BlockOverlay extends Module {
     public enum BoStyle {
@@ -100,7 +100,7 @@ public class BlockOverlay extends Module {
         return m != null && m.isActive();
     }
 
-    /** The Theme colour: Meteor's GUI accent colour, or the old client's default when another GUI theme is in use. */
+    /** The Theme colour: Meteor's GUI accent colour, or a default when another GUI theme is in use. */
     private static int themeAccent() {
         if (GuiThemes.get() instanceof MeteorGuiTheme theme) {
             SettingColor c = theme.accentColor.get();
@@ -109,7 +109,7 @@ public class BlockOverlay extends Module {
         return 0xFFF2B23A;
     }
 
-    /** Block overlay: the old client's block overlay. A smooth, animated outline and fill on the block you look at, in place of the vanilla outline, with mining progress. */
+    /** Block overlay. A smooth, animated outline and fill on the block you look at, in place of the vanilla outline, with mining progress. */
     private final class Overlay {
         private static final String BOTH = "Both";
         private static final String OUTLINE = "Outline";

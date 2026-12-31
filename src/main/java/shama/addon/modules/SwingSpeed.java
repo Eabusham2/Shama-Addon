@@ -125,7 +125,7 @@ public class SwingSpeed extends Module {
     private final Setting<Mode> mode = sg.add(new EnumSetting.Builder<Mode>()
         .name("mode").description("Speed = a multiplier on the normal swing. Custom = fixed ticks. Auto = time to mine the block you look at.").defaultValue(Mode.Speed).build());
     private final Setting<Double> speed = sg.add(new DoubleSetting.Builder()
-        .name("speed").description("Their SwingSpeed multiplier: duration = round(vanilla / speed). Higher = faster.")
+        .name("speed").description("Swing speed multiplier: duration = round(vanilla / speed). Higher = faster.")
         .defaultValue(1.0).range(0.1, 2.0).sliderRange(0.1, 2.0).decimalPlaces(2).visible(() -> mode.get() == Mode.Speed).build());
     private final Setting<AutoIdle> autoIdle = sg.add(new EnumSetting.Builder<AutoIdle>()
         .name("auto-idle").description("In Auto, when you are NOT aimed at a block. Custom ticks keeps the swing fast and steady; attack cooldown ties it to your weapon's recharge, which slows the animation right down between hits.")
@@ -163,7 +163,7 @@ public class SwingSpeed extends Module {
     }
 
     private final SettingGroup sgSw = settings.createGroup("Swing animation");
-    private final Setting<Boolean> swingAnimation = sgSw.add(new BoolSetting.Builder().name("swing-animation").description("The old client's swing animations: replace your first-person swing with a slash, chop, hook, spin, double tap or push.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.swing.onEnable(); else this.swing.onDisable(); } }).build());
+    private final Setting<Boolean> swingAnimation = sgSw.add(new BoolSetting.Builder().name("swing-animation").description("Replace your first-person swing with a slash, chop, hook, spin, double tap or push.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.swing.onEnable(); else this.swing.onDisable(); } }).build());
     private final Setting<SwStyle> swStyle = sgSw.add(new EnumSetting.Builder<SwStyle>().name("swing-style").description("Which swing to play.").defaultValue(SwStyle.Slash).visible(swingAnimation::get).onChanged(v -> this.swing.cacheStyle()).build());
     private final Setting<Double> swTempo = sgSw.add(new DoubleSetting.Builder().name("swing-tempo").description("How fast the styled swing plays. Higher is faster.").defaultValue(1).range(0.4, 2.5).sliderRange(0.4, 2.5).decimalPlaces(2).visible(swingAnimation::get).build());
     private final Setting<Double> swIntensity = sgSw.add(new DoubleSetting.Builder().name("swing-intensity").description("How far the styled swing moves your hand.").defaultValue(1).range(0.2, 2).sliderRange(0.2, 2).decimalPlaces(2).visible(swingAnimation::get).build());
@@ -297,7 +297,7 @@ public class SwingSpeed extends Module {
         if (csKnife.get()) knife.onTick();
     }
 
-    /** 3D hand: the old client's first-person arm, holding swords, tools, items and blocks. */
+    /** 3D hand: a first-person arm holding swords, tools, items and blocks. */
     public final class HandModel {
         public static volatile HandModel active;
 
@@ -359,7 +359,7 @@ public class SwingSpeed extends Module {
         }
     }
 
-    /** CS knife: the old client's knife skins for your sword (butterfly, karambit, katana) and CS-style inspect animations on a key; hold the key to keep the knife spinning. */
+    /** CS knife: knife skins for your sword (butterfly, karambit, katana) and CS-style inspect animations on a key; hold the key to keep the knife spinning. */
     public final class WeaponInspect {
         public static volatile WeaponInspect active;
         private static final String SWORDS = "Swords";
@@ -751,7 +751,7 @@ public class SwingSpeed extends Module {
         }
     }
 
-    /** Swing animation: the old client's first-person swing styles, with their own tempo and strength. */
+    /** Swing animation: first-person swing styles, with their own tempo and strength. */
     public final class SwingStyle {
         public static volatile SwingStyle active;
         private int styleIndex;

@@ -84,12 +84,26 @@ public class ActiveChunkDetector extends Module {
         .defaultValue(60).min(5).max(3600).sliderRange(15, 600).visible(stateCompare::get).build());
     private final Setting<Integer> minDrift = sgMethods.add(new IntSetting.Builder()
         .name("min-change")
-        .description("How many growing blocks have to have changed before it counts. A plant at the very edge can still be ticked for a moment after you leave; a handful more than that means somebody else.")
+        .description("How many growing blocks, or contents, have to have changed before it counts. A plant at the very edge can still be ticked for a moment after you leave; a handful more than that means somebody else.")
         .defaultValue(3).min(1).max(100).sliderRange(1, 20).visible(stateCompare::get).build());
     private final Setting<Integer> hiddenBelow = sgMethods.add(new IntSetting.Builder()
         .name("hidden-below-y")
         .description("The height below which a server may be hiding the ground by filling it in solid. A section below this that comes back solid with one or two kinds of block is treated as filled in; one that comes back with real caves and ores is real. A chunk switching from one to the other is the tell.")
         .defaultValue(0).min(-64).max(320).sliderRange(-64, 64).visible(stateCompare::get).build());
+
+    private final Setting<Boolean> contentsCompare = sgMethods.add(new BoolSetting.Builder()
+        .name("contents-change")
+        .description("Also compare how many containers, entities and other contents a chunk holds against the last time you were there. If things were added or taken away while you were gone, somebody was there. Uses min-gap and min-change above.")
+        .defaultValue(true).visible(stateCompare::get).build());
+
+    private final Setting<Boolean> inhabited = sgMethods.add(new BoolSetting.Builder()
+        .name("total-time-here")
+        .description("Flag chunks the game says players have spent a long time in. It is recorded per chunk and survives after they leave, so it points at where somebody actually lives rather than where they walked. Works in singleplayer and worlds you host; other servers never send this clock, so there it stays quiet.")
+        .defaultValue(true).build());
+    private final Setting<Integer> inhabitedMinutes = sgMethods.add(new IntSetting.Builder()
+        .name("minutes-spent")
+        .description("How many minutes of recorded presence a chunk needs.")
+        .defaultValue(120).min(1).max(6000).sliderRange(10, 600).visible(inhabited::get).build());
 
     private final Setting<Boolean> quietChanges = sgMethods.add(new BoolSetting.Builder()
         .name("changes-unattended")
@@ -139,11 +153,11 @@ public class ActiveChunkDetector extends Module {
     }
 
     @Override
-    public void onActivate() { traces.clear(); quietCount.clear(); announced.clear(); prevChunkAt = 0; streak = 0; gaps.clear(); leftStates.clear(); }
+    public void onActivate() { traces.clear(); quietCount.clear(); announced.clear(); prevChunkAt = 0; streak = 0; gaps.clear(); leftStates.clear(); contents.clear(); }
 
     @Override
     public void onDeactivate() {
-        traces.clear(); quietCount.clear(); announced.clear(); leftStates.clear();
+        traces.clear(); quietCount.clear(); announced.clear(); leftStates.clear(); contents.clear();
         if (worker != null) { worker.shutdownNow(); worker = null; }
     }
 
@@ -206,6 +220,16 @@ public class ActiveChunkDetector extends Module {
         }
         prevChunkAt = now;
 
+        // recorded presence
+        if (inhabited.get()) {
+            shama.addon.util.InhabitedClock.read(chunk.getPos(), ticks -> {
+                long minutes = ticks / 20 / 60;
+                if (isActive() && minutes >= inhabitedMinutes.get()) mark(key, minutes + " minutes spent here");
+            });
+        }
+
+        if (stateCompare.get() && contentsCompare.get()) compareContents(key, chunk, now);
+
         // the reading itself happens on a worker thread; these walk the sections of the chunk
         boolean compare = stateCompare.get(), growth = tickEvidence.get();
         if (!compare && !growth) return;
@@ -232,11 +256,49 @@ public class ActiveChunkDetector extends Module {
         var ch = mc.world.getChunk(cp.x, cp.z, net.minecraft.world.chunk.ChunkStatus.FULL, false);
         if (!(ch instanceof WorldChunk wc)) return;
         long key = cp.toLong();
+        // counted on the game thread, before the chunk is dropped and its contents are cleared
+        if (contentsCompare.get()) mc.execute(() -> {
+            Contents seen = contents.get(key);
+            if (seen != null) contents.put(key, new Contents(seen.arrived(), countContents(wc), System.currentTimeMillis()));
+        });
         // the chunk object stops changing once it is dropped, so reading it a moment later is exact
         offThread(() -> {
             if (leftStates.size() > 20000) leftStates.clear();
             leftStates.put(key, readState(wc));
         });
+    }
+
+    /** How many block entities and entities a chunk held when it arrived and when you left it; leftAt is 0 while it is loaded. */
+    private record Contents(int arrived, int left, long leftAt) {}
+    private final Map<Long, Contents> contents = new ConcurrentHashMap<>();
+    private net.minecraft.registry.RegistryKey<net.minecraft.world.World> contentsDimension;
+
+    private int countContents(WorldChunk chunk) {
+        int n = chunk.getBlockEntities().size();
+        if (mc.world == null) return n;
+        ChunkPos cp = chunk.getPos();
+        for (var e : mc.world.getEntities()) {
+            if (e != mc.player && e.getBlockX() >> 4 == cp.x && e.getBlockZ() >> 4 == cp.z) n++;
+        }
+        return n;
+    }
+
+    /**
+     * Counts outside both what was there when the chunk arrived and what was there when you left are somebody else's
+     * doing. Checking both ends keeps out what you built yourself, and containers a server only shows you up close.
+     */
+    private void compareContents(long key, WorldChunk chunk, long now) {
+        if (mc.world == null) return;
+        if (!mc.world.getRegistryKey().equals(contentsDimension)) { contents.clear(); contentsDimension = mc.world.getRegistryKey(); }
+        if (contents.size() > 20000) contents.clear();
+        int count = countContents(chunk);
+        Contents old = contents.put(key, new Contents(count, count, 0));
+        if (old == null || old.leftAt() == 0) return;
+        long gap = (now - old.leftAt()) / 1000;
+        if (gap < minGapSeconds.get()) return;
+        int added = count - Math.max(old.arrived(), old.left()), gone = Math.min(old.arrived(), old.left()) - count;
+        if (Math.max(added, gone) >= minDrift.get())
+            mark(key, "contents changed in the " + gap + "s you were away");
     }
 
     /**

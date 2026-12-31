@@ -18,11 +18,11 @@ import shama.addon.util.Geodes.LevelUtil;
 import meteordevelopment.orbit.EventHandler;
 
 /**
- * ChunkReloaderV2 — their module, verbatim logic: runs a 4-command sequence (default
+ * Chunk Reloader — runs a 4-command sequence (default
  * delhome -> sethome -> rtp -> home) on a delay to force a chunk reload. It just sends the
  * player's own configurable chat commands; nothing else.
  *
- * The method setting adds the old client's auto relog as a second way to reload chunks: it relogs once each time you
+ * The method setting adds auto relog as a second way to reload chunks: it relogs once each time you
  * go below a height in the overworld.
  */
 public class ChunkReloader extends Module {
@@ -42,7 +42,7 @@ public class ChunkReloader extends Module {
     private final SettingGroup sgCommands = settings.createGroup("Commands");
     private final SettingGroup sgTiming = settings.createGroup("Timing");
 
-    private final Setting<Method> method = sgGeneral.add(new EnumSetting.Builder<Method>().name("method").description("Command sequence runs the commands below to force a chunk reload. Relog at Y is the old client's auto relog: it stays on and relogs once each time you go below a height in the overworld, so the server sends you the chunks again. The command and timing settings only apply to Command sequence.").defaultValue(Method.Command_Sequence).build());
+    private final Setting<Method> method = sgGeneral.add(new EnumSetting.Builder<Method>().name("method").description("Command sequence runs the commands below to force a chunk reload. Relog at Y is an auto relog: it stays on and relogs once each time you go below a height in the overworld, so the server sends you the chunks again. The command and timing settings only apply to Command sequence.").defaultValue(Method.Command_Sequence).build());
     private final Setting<Boolean> autoDisable = sgGeneral.add(new BoolSetting.Builder().name("auto-disable").description("Automatically disable the module after the command sequence completes.").defaultValue(true).build());
     private final Setting<Boolean> clientReload = sgGeneral.add(new BoolSetting.Builder().name("client-reload").description("Also force the client to redraw all chunks locally when the sequence finishes (or immediately, if the command sequence is off).").defaultValue(false).build());
     private final Setting<Boolean> commandSequence = sgGeneral.add(new BoolSetting.Builder().name("command-sequence").description("Run the server command sequence below (delhome -> sethome -> rtp -> home) to force a real chunk reload.").defaultValue(true).build());
@@ -121,7 +121,7 @@ public class ChunkReloader extends Module {
         if (mc.getNetworkHandler() != null) mc.getNetworkHandler().sendChatCommand(c);
     }
 
-    /** Auto relog: the old client's auto relog. Relogs once each time you go down past a height in the overworld, which makes the server send the chunks around you again. */
+    /** Auto relog. Relogs once each time you go down past a height in the overworld, which makes the server send the chunks around you again. */
     private final class AutoRelog {
         private static final Logger LOGGER = LoggerFactory.getLogger("Shama");
         private static final int REARM_HEIGHT = 4;

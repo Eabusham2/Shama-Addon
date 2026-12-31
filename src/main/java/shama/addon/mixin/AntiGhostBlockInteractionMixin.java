@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shama.addon.modules.Miner;
 
-/** The old client's anti ghost block, mining side: a broken block stays until the server confirms it, and mining waits on it. */
+/** miner++ anti ghost block, mining side: a broken block stays until the server confirms it, and mining waits on it. */
 @Mixin({ClientPlayerInteractionManager.class})
 public abstract class AntiGhostBlockInteractionMixin {
     @Shadow

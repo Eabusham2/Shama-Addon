@@ -35,7 +35,7 @@ import shama.addon.pvp.Pvp.MeleeAttacks;
 
 /**
  * ClickTP++ — teleport forward along your look by sending stepped position packets. Bind a key; press to blink. Server-validated, so distance is capped on strict servers.
- * Right-click teleport (from the old client) instead keeps the module on and teleports you onto any block you right-click, up to 210 blocks away.
+ * Right-click teleport instead keeps the module on and teleports you onto any block you right-click, up to 210 blocks away.
  */
 public class ClickTP extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -62,7 +62,7 @@ public class ClickTP extends Module {
         toggle(); // one-shot
     }
 
-    // ------------------------------------------------------------------ right-click teleport (the old client's Click TP)
+    // ------------------------------------------------------------------ right-click teleport
 
     @EventHandler
     private void onPostTick(TickEvent.Post event) {

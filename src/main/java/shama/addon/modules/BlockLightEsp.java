@@ -82,12 +82,17 @@ public class BlockLightEsp extends Module {
     private final Setting<SettingColor> alwaysColor = sgSpawn.add(new ColorSetting.Builder().name("always-color").description("Colour for spots that spawn mobs any time of day.").defaultValue(new SettingColor(255, 50, 50, 200)).visible(spawnOverlay::get).build());
     private final Setting<SettingColor> nightColor = sgSpawn.add(new ColorSetting.Builder().name("night-color").description("Colour for spots that only spawn mobs at night.").defaultValue(new SettingColor(255, 220, 60, 200)).visible(spawnOverlay::get).build());
 
-    // ---- merged LightEsp: dark-chunk (base) finder ----
+    // ---- dark-chunk (base) finder ----
     private final SettingGroup sgDark = settings.createGroup("Dark Chunks");
     private final Setting<Boolean> darkChunks = sgDark.add(new BoolSetting.Builder().name("dark-chunks").description("While you're above the Y line, flag whole chunks below it that contain ANY block light — a carved, lit space underground usually means a base.").defaultValue(false).build());
     private final Setting<Integer> darkBelowY = sgDark.add(new IntSetting.Builder().name("scan-below-y").description("Only look at blocks below this Y for hidden light.").defaultValue(0).range(-64, 128).sliderRange(-64, 64).visible(darkChunks::get).build());
     private final Setting<Integer> darkSensitivity = sgDark.add(new IntSetting.Builder().name("dark-sensitivity").description("How faint a light counts. 1 = catch everything, higher = only brighter sources.").defaultValue(1).range(1, 15).sliderRange(1, 15).visible(darkChunks::get).build());
     private final Setting<SettingColor> darkColor = sgDark.add(new ColorSetting.Builder().name("dark-color").description("Colour used for flagged dark chunks.").defaultValue(new SettingColor(255, 160, 0, 200)).visible(darkChunks::get).build());
+    private final Setting<ShapeMode> darkShape = sgDark.add(new EnumSetting.Builder<ShapeMode>().name("dark-shape-mode").description("Draw flagged chunks as lines, a filled square, or both.").defaultValue(ShapeMode.Both).visible(darkChunks::get).build());
+    private final Setting<Integer> darkFill = sgDark.add(new IntSetting.Builder().name("dark-fill-alpha").description("How solid the filled square is.").defaultValue(40).range(0, 255).sliderRange(0, 255).visible(() -> darkChunks.get() && darkShape.get() != ShapeMode.Lines).build());
+    private final Setting<Boolean> darkOwnHeight = sgDark.add(new BoolSetting.Builder().name("dark-custom-height").description("Draw the squares at a height you pick instead of at scan-below-y, so you can see them from the surface.").defaultValue(false).visible(darkChunks::get).build());
+    private final Setting<Integer> darkOutlineY = sgDark.add(new IntSetting.Builder().name("dark-outline-y").description("The Y level the squares are drawn at.").defaultValue(63).range(-64, 320).sliderRange(0, 128).visible(() -> darkChunks.get() && darkOwnHeight.get()).build());
+    private final Setting<Integer> darkStep = sgDark.add(new IntSetting.Builder().name("dark-scan-detail").description("Check every block (1), or only every 2nd, 3rd or 4th. 1 is the slowest and most thorough; higher is faster but can miss tiny rooms.").defaultValue(2).range(1, 4).sliderRange(1, 4).visible(darkChunks::get).build());
 
     private final List<long[]> crosses = new ArrayList<>();
     private final Set<Long> darkFlagged = ConcurrentHashMap.newKeySet();
@@ -98,7 +103,7 @@ public class BlockLightEsp extends Module {
     private int tick;
 
     private final SettingGroup sgUl = settings.createGroup("Underground light");
-    private final Setting<Boolean> undergroundLight = sgUl.add(new BoolSetting.Builder().name("underground-light").description("The old client's light debug: box every block lit by artificial light underground around you, brighter for stronger light, skipping the faint glow around natural light sources.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.light.onEnable(); else this.light.onDisable(); } }).build());
+    private final Setting<Boolean> undergroundLight = sgUl.add(new BoolSetting.Builder().name("underground-light").description("Box every block lit by artificial light underground around you, brighter for stronger light, skipping the faint glow around natural light sources.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.light.onEnable(); else this.light.onDisable(); } }).build());
     private final Setting<Integer> ulSRadius = sgUl.add(new IntSetting.Builder().name("underground-radius").description("Chunks around you to scan.").defaultValue(8).range(1, 16).sliderRange(1, 16).visible(undergroundLight::get).onChanged(v -> this.light.resetScan()).build());
     private final Setting<Integer> ulSMinLight = sgUl.add(new IntSetting.Builder().name("underground-min-light").description("Weakest light level to box.").defaultValue(5).range(1, 15).sliderRange(1, 15).visible(undergroundLight::get).onChanged(v -> this.light.resetScan()).build());
     private final Setting<Boolean> ulSDenoise = sgUl.add(new BoolSetting.Builder().name("underground-denoise").description("Skip the faint edges of each light pool so only real sources stand out.").defaultValue(true).visible(undergroundLight::get).onChanged(v -> this.light.resetScan()).build());
@@ -165,14 +170,15 @@ public class BlockLightEsp extends Module {
         // dark chunks
         if (darkChunks.get() && mc.player.getY() > darkBelowY.get()) {
             darkFlagged.clear();
+            int step = darkStep.get();
             ChunkPos pc = mc.player.getChunkPos(); int cr = mc.options.getViewDistance().getValue();
             BlockPos.Mutable m = new BlockPos.Mutable();
             for (int cx = pc.x - cr; cx <= pc.x + cr; cx++) for (int cz = pc.z - cr; cz <= pc.z + cr; cz++) {
                 var ch = mc.world.getChunk(cx, cz, ChunkStatus.FULL, false);
                 if (!(ch instanceof WorldChunk)) continue;
                 boolean lit2 = false;
-                for (int x = 0; x < 16 && !lit2; x += 2) for (int z = 0; z < 16 && !lit2; z += 2)
-                    for (int y = mc.world.getBottomY(); y <= darkBelowY.get(); y += 2)
+                for (int x = 0; x < 16 && !lit2; x += step) for (int z = 0; z < 16 && !lit2; z += step)
+                    for (int y = mc.world.getBottomY(); y <= darkBelowY.get(); y += step)
                         if (mc.world.getLightLevel(LightType.BLOCK, m.set((cx << 4) + x, y, (cz << 4) + z)) >= darkSensitivity.get()) { lit2 = true; break; }
                 if (lit2) darkFlagged.add(ChunkPos.toLong(cx, cz));
             }
@@ -198,10 +204,10 @@ public class BlockLightEsp extends Module {
         }
         // dark chunk outlines
         if (darkChunks.get() && !darkFlagged.isEmpty() && mc.world != null) {
-            var col = darkColor.get(); double y = darkBelowY.get();
+            var col = darkColor.get(); double y = darkOwnHeight.get() ? darkOutlineY.get() : darkBelowY.get();
             for (long k : darkFlagged) {
                 ChunkPos cp = new ChunkPos(k); double x0 = cp.getStartX(), z0 = cp.getStartZ();
-                event.renderer.box(x0, y, z0, x0 + 16, y + 0.3, z0 + 16, new Color(col.r, col.g, col.b, 40), col, ShapeMode.Both, 0);
+                event.renderer.box(x0, y, z0, x0 + 16, y + 0.3, z0 + 16, new Color(col.r, col.g, col.b, darkFill.get()), col, darkShape.get(), 0);
             }
         }
     }
@@ -236,7 +242,7 @@ public class BlockLightEsp extends Module {
         if (undergroundLight.get()) light.onRender3D(event);
     }
 
-    /** Underground light: the old client's light debug. Snapshots the block light around you on a worker thread and boxes artificial light underground, brighter boxes for stronger light, with a denoise pass for natural glow. */
+    /** Underground light. Snapshots the block light around you on a worker thread and boxes artificial light underground, brighter boxes for stronger light, with a denoise pass for natural glow. */
     private final class UndergroundLight {
         private static final long SCAN_COOLDOWN_MS = 1000L;
         private static final int MAX_BOXES = 12000;

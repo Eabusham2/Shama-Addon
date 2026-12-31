@@ -13,7 +13,7 @@ import static meteordevelopment.meteorclient.MeteorClient.mc;
 
 /**
  * Radar HUD — a top-down mini radar drawn on the HUD (built with Meteor's HudElement
- * API, same as their region-map HUD). Plots nearby players as dots relative to you
+ * API). Plots nearby players as dots relative to you
  * (north-up), so you can see who's around without turning. Add it from the HUD tab.
  */
 public class RadarHud extends HudElement {

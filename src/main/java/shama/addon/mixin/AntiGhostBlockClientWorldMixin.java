@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shama.addon.modules.Miner;
 
-/** The old client's anti ghost block, world side: lets the server's answer for a held-back break through, and clears acknowledged breaks. */
+/** miner++ anti ghost block, world side: lets the server's answer for a held-back break through, and clears acknowledged breaks. */
 @Mixin({ClientWorld.class})
 public abstract class AntiGhostBlockClientWorldMixin {
     @WrapOperation(

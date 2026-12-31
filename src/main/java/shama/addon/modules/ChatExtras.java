@@ -18,7 +18,7 @@ import net.minecraft.entity.player.PlayerEntity;
 /**
  * Chat Extras++ — merged Spam / MessageAura. spam repeats a message on an interval;
  * message-aura sends a line when a player comes within range (cooldown-gated).
- * tp-macro is the old client's tp macro: /tpa or /tpahere to one player on a timer.
+ * tp-macro sends /tpa or /tpahere to one player on a timer.
  */
 public class ChatExtras extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -83,7 +83,7 @@ public class ChatExtras extends Module {
         }
     }
 
-    /** Tp macro: the old client's tp macro. Sends /tpa or /tpahere to one player on a timer, waiting out the server's command cooldown and confirming the teleport menu. */
+    /** Tp macro. Sends /tpa or /tpahere to one player on a timer, waiting out the server's command cooldown and confirming the teleport menu. */
     private final class TpMacro {
         private static final Pattern RATE_LIMIT = Pattern.compile("^you need to wait another ([\\d.]+) seconds? to execute a command");
         private static final Pattern VALID_NAME = Pattern.compile("\\.?[A-Za-z0-9_]{1,16}");

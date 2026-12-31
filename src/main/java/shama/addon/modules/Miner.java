@@ -62,8 +62,8 @@ import net.minecraft.world.debug.gizmo.GizmoDrawing;
  * Miner++ — merged mining tools with per-method tickboxes (VeinMiner / PacketMine /
  * Excavator). Enable one; while you hold attack on a block it applies that method.
  * Full effect in singleplayer / on lenient servers; strict anti-cheats cap break rate.
- * anti-ghost-block is the old client's anti ghost block: broken blocks wait for the server's answer.
- * area-miner is the old client's area miner: clears everything between two corners, walking and turning by hand.
+ * anti-ghost-block makes broken blocks wait for the server's answer.
+ * area-miner clears everything between two corners, walking and turning by hand.
  */
 public class Miner extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -95,7 +95,7 @@ public class Miner extends Module {
     private final AreaMiner area = new AreaMiner();
 
     private final SettingGroup sgAg = settings.createGroup("Anti ghost block");
-    private final Setting<Boolean> antiGhostBlock = sgAg.add(new BoolSetting.Builder().name("anti-ghost-block").description("The old client's anti ghost block: a block you break stays visible until the server confirms the break, and mining waits on it, so you never end up with invisible ghost blocks. Works with normal mining; untick the methods above to use it on its own. Off in singleplayer.").defaultValue(false).onChanged(v -> AntiGhostBlock.reset()).build());
+    private final Setting<Boolean> antiGhostBlock = sgAg.add(new BoolSetting.Builder().name("anti-ghost-block").description("A block you break stays visible until the server confirms the break, and mining waits on it, so you never end up with invisible ghost blocks. Works with normal mining; untick the methods above to use it on its own. Off in singleplayer.").defaultValue(false).onChanged(v -> AntiGhostBlock.reset()).build());
 
     public Miner() {
         super(shama.addon.ShamaAddon.PLAYER, "miner++", "Mines for you — vein mining, fast packet mining, or a wide excavator, all in one module, plus anti ghost block and an area miner.");
@@ -196,7 +196,7 @@ public class Miner extends Module {
     }
 
     /**
-     * Anti ghost block: the old client's module. A break is held back until the server answers it (or acknowledges the
+     * Anti ghost block. A break is held back until the server answers it (or acknowledges the
      * prediction sequence it was made under), and mining that block waits meanwhile. Static because the mixins call in.
      */
     public static final class AntiGhostBlock {
@@ -294,7 +294,7 @@ public class Miner extends Module {
         }
     }
 
-    /** The old client's area miner: mines out everything between two corners, top layer first, walking and turning by hand like a player. Blocks holding back lava or water are left. */
+    /** Area miner: mines out everything between two corners, top layer first, walking and turning by hand like a player. Blocks holding back lava or water are left. */
     private final class AreaMiner {
         private static final long PLAN_BUDGET_NANOS = 3000000L;
         private static final int PLAN_TARGETS = 400;

@@ -42,7 +42,7 @@ import shama.addon.modules.Performance;
 import shama.addon.util.Geodes.LevelUtil;
 import shama.addon.modules.Performance.PerformanceBudget;
 
-/** Block-entity leak tracking from the old client, used by anti-anti-esp++ leak ESP: every block entity the server lets slip (chunk data, updates, block events, sounds) and hidden blocks given away by their light. */
+/** Block-entity leak tracking, used by anti-anti-esp++ leak ESP: every block entity the server lets slip (chunk data, updates, block events, sounds) and hidden blocks given away by their light. */
 public final class Leaks {
     private Leaks() {
     }
@@ -433,7 +433,7 @@ public final class Leaks {
         }
     }
 
-    /** Feeds every received packet to the leak tracker, all the time, the way the old client did at start-up. */
+    /** Feeds every received packet to the leak tracker, all the time, so leaks from before the module was turned on are known too. */
     public static final class Capture {
         public static final Capture INSTANCE = new Capture();
 

@@ -37,7 +37,7 @@ import shama.addon.donut.Donut.MacroWorker;
 import shama.addon.donut.Donut.Product;
 import shama.addon.donut.Donut.ServerText;
 
-/** The DonutSMP auction-house sniper from the old client: the bot that searches /ah, checks each listing against a price cap and buys, the target it matches against, and a one-call purchase used by travel++ to restock rockets and XP bottles. */
+/** The DonutSMP auction-house sniper: the bot that searches /ah, checks each listing against a price cap and buys, the target it matches against, and a one-call purchase used by travel++ to restock rockets and XP bottles. */
 public final class Sniper {
     private Sniper() {
     }

@@ -68,7 +68,7 @@ import shama.addon.util.Glyphs.GlyphSwarm;
 import shama.addon.util.Glyphs.GlyphTint;
 import shama.addon.util.Glyphs.TracerEngine;
 
-/** Amethyst geode scanning from the old client, used by geode-finder++ amethyst bypass: the light-pattern reader for geodes hidden by anti-xray, the glow scan, and a loaded-chunk check. */
+/** Amethyst geode scanning, used by geode-finder++ amethyst bypass: the light-pattern reader for geodes hidden by anti-xray, the glow scan, and a loaded-chunk check. */
 public final class Geodes {
     private Geodes() {
     }
@@ -1749,7 +1749,7 @@ public final class Geodes {
             this.canvas.submit(true);
         }
 
-        /** The labels, drawn with Meteor's 2D text in place of the old client's ImGui overlay. */
+        /** The labels, drawn with Meteor's 2D text. */
         public void overlay(meteordevelopment.meteorclient.events.render.Render2DEvent event) {
             meteordevelopment.meteorclient.renderer.text.TextRenderer text = meteordevelopment.meteorclient.renderer.text.TextRenderer.get();
 
@@ -1961,7 +1961,7 @@ public final class Geodes {
         }
     }
 
-    /** Feeds every chunk and block packet to the netherite chunk tracker, as the old client did, so sections are known before the finder is turned on. */
+    /** Feeds every chunk and block packet to the netherite chunk tracker, so sections are known before the finder is turned on. */
     public static final class NetheriteHook {
         public static final NetheriteHook INSTANCE = new NetheriteHook();
         private final Bridge.Inbox inbox = new Bridge.Inbox();

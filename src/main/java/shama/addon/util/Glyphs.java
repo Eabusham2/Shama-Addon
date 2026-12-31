@@ -52,7 +52,7 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkPos;
 import shama.addon.mixin.AccessorFoglessGameRenderer;
 
-/** World-space particle drawing from the old client: a batched quad renderer flushed once a frame, the glyph shapes, swarm simulation and colours used by hit-particles++, and the totem-pop packet scanner. */
+/** World-space particle drawing: a batched quad renderer flushed once a frame, the glyph shapes, swarm simulation and colours used by hit-particles++, and the totem-pop packet scanner. */
 public final class Glyphs {
     private Glyphs() {
     }
@@ -1678,9 +1678,7 @@ public final class Glyphs {
     }
 
     /**
-     * The old client's tracer engine, kept to drawing: a fogless line from where Meteor starts its tracers (the
-     * crosshair) to a point in the world. The old client worked the start point out from the view matrices itself;
-     * Meteor already does that every frame, so its point is used.
+     * Tracer drawing: a fogless line from where Meteor starts its tracers (the crosshair) to a point in the world.
      */
     public static final class TracerEngine {
         private static final float WIDTH = 1.5F;

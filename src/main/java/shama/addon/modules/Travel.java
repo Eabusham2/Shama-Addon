@@ -688,7 +688,7 @@ public class Travel extends Module {
         if (flying) autopilot.onPacketReceive(event);
     }
 
-    /** Elytra autopilot: the old client's flight bot. Flies an elytra with rockets to the target and lands there, repairing with XP, eating and buying rockets and XP bottles from /ah on the way. */
+    /** Elytra autopilot. Flies an elytra with rockets to the target and lands there, repairing with XP, eating and buying rockets and XP bottles from /ah on the way. */
     private final class ElytraAutopilot {
         private static final Predicate<ItemStack> ROCKET = ElytraAutopilot::plainRocket;
         private static final Predicate<ItemStack> XP = stack -> stack.isOf(Items.EXPERIENCE_BOTTLE);

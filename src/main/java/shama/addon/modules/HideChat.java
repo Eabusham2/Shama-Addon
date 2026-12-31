@@ -18,7 +18,7 @@ import shama.addon.mixin.AccessorNoInvLeakCreativeSlot;
 
 /**
  * HideChat — hides the chat feed and history from the screen, but you can still open chat and type. Toggle state read by ChatHudMixin.
- * The hide setting can also (or instead) hide your items on screen: the old client's no inv leak, for streams and
+ * The hide setting can also (or instead) hide your items on screen (no inv leak), for streams and
  * screen shares. Your hotbar, inventory, armour model and held-item name show stand-ins instead of what you carry.
  */
 public class HideChat extends Module {
@@ -43,7 +43,7 @@ public class HideChat extends Module {
     }
 
     private final SettingGroup sg = settings.getDefaultGroup();
-    private final Setting<Hide> hide = sg.add(new EnumSetting.Builder<Hide>().name("hide").description("What to hide. Chat hides the chat feed and history (you can still type). Items is the old client's no inv leak: your hotbar, inventory, armour model and held-item name show stand-ins instead of your real items, for streams and screen shares.").defaultValue(Hide.Chat).onChanged(v -> NoInvLeak.loadout.reseed()).build());
+    private final Setting<Hide> hide = sg.add(new EnumSetting.Builder<Hide>().name("hide").description("What to hide. Chat hides the chat feed and history (you can still type). Items is no inv leak: your hotbar, inventory, armour model and held-item name show stand-ins instead of your real items, for streams and screen shares.").defaultValue(Hide.Chat).onChanged(v -> NoInvLeak.loadout.reseed()).build());
 
     private final SettingGroup sgItems = settings.createGroup("No inv leak");
     private final Setting<ItemStyle> niStyle = sgItems.add(new EnumSetting.Builder<ItemStyle>().name("item-style").description("What your items look like: Totem shows a totem in every slot, Random shows a believable made-up loadout, Empty shows nothing.").defaultValue(ItemStyle.Totem).visible(this::hidesItemsSetting).build());
@@ -69,7 +69,7 @@ public class HideChat extends Module {
     }
 
     /**
-     * No inv leak: the old client's module, kept to what shows on your own screen. The mixins on the hotbar, the
+     * No inv leak: only changes what shows on your own screen. The mixins on the hotbar, the
      * container screens, the inventory model and the held-item name ask it what to draw for each of your slots.
      */
     public static final class NoInvLeak {

@@ -12,7 +12,7 @@ import net.minecraft.util.math.Vec3d;
  *   long-jump : launch forward with your movement direction when you jump.
  *   air-jump  : allow one extra jump while airborne.
  *   auto-jump : auto-jump whenever you're holding forward on the ground.
- *   no-jump-delay : the old client's no jump delay, cutting the wait between jumps.
+ *   no-jump-delay : cuts the wait between jumps.
  */
 public class Jumps extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -46,7 +46,7 @@ public class Jumps extends Module {
         active = null;
     }
 
-    /** The old client's no jump delay, called by the jump-cooldown mixin: the wait to use instead of vanilla's. */
+    /** No jump delay, called by the jump-cooldown mixin: the wait to use instead of vanilla's. */
     public int rearm(int vanillaTicks) {
         if (!noJumpDelay.get()) return vanillaTicks;
         int ticks = jumpCooldown.get();

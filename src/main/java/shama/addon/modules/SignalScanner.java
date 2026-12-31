@@ -21,7 +21,7 @@ public class SignalScanner extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
     private final SettingGroup sgRender = settings.createGroup("Render");
     private final Setting<Integer> threshold = sg.add(new IntSetting.Builder().name("threshold").description("Redstone components per chunk to flag.").defaultValue(8).range(1, 60).sliderRange(2, 40).build());
-    private final Setting<Boolean> hopperEsp = sg.add(new BoolSetting.Builder().name("hopper-esp").description("Also box individual hoppers/droppers/dispensers (merged from HopperESP).").defaultValue(false).build());
+    private final Setting<Boolean> hopperEsp = sg.add(new BoolSetting.Builder().name("hopper-esp").description("Also box individual hoppers, droppers and dispensers.").defaultValue(false).build());
     private final Setting<Boolean> lightAnomalies = sg.add(new BoolSetting.Builder().name("light-anomalies").description("Also add score for light-emitting blocks below Y0 (hidden underground lighting = base).").defaultValue(true).build());
     private final Setting<Double> boxY = sgRender.add(new DoubleSetting.Builder().name("box-y").description("The Y height to draw the box/marker at.").defaultValue(70).min(-64).max(320).sliderRange(-64, 320).build());
     private final Setting<Double> renderDistance = sgRender.add(new DoubleSetting.Builder().name("render-distance").description("How far away (in blocks) things are still drawn.").defaultValue(512).min(32).sliderRange(64, 1024).build());

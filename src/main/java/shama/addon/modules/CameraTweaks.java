@@ -38,7 +38,7 @@ public class CameraTweaks extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
     private final Setting<Boolean> customFov = sg.add(new BoolSetting.Builder().name("custom-fov").description("Force a specific FOV while active.").defaultValue(true).build());
     private final Setting<Integer> fov = sg.add(new IntSetting.Builder().name("fov").description("The field-of-view value to force.").defaultValue(90).min(30).max(160).sliderRange(30, 140).visible(customFov::get).build());
-    private final Setting<Boolean> renderFov = sg.add(new BoolSetting.Builder().name("render-time-fov").description("The old client's custom FOV: apply the FOV while the game draws instead of changing your FOV option, so values past 110 work, your option is never touched, chunks re-cull for the new view and screen overlays keep their size.").defaultValue(false).visible(customFov::get).onChanged(v -> scheduleTerrainUpdate()).build());
+    private final Setting<Boolean> renderFov = sg.add(new BoolSetting.Builder().name("render-time-fov").description("Apply the FOV while the game draws instead of changing your FOV option, so values past 110 work, your option is never touched, chunks re-cull for the new view and screen overlays keep their size.").defaultValue(false).visible(customFov::get).onChanged(v -> scheduleTerrainUpdate()).build());
     private final Setting<Boolean> noBob = sg.add(new BoolSetting.Builder().name("no-view-bob").description("Disable view bobbing.").defaultValue(false).build());
 
     private final SettingGroup sgBlur = settings.createGroup("Motion blur");
@@ -361,7 +361,7 @@ public class CameraTweaks extends Module {
         }
     }
 
-    // ------------------------------------------------------------------ render-time FOV (the old client's custom FOV)
+    // ------------------------------------------------------------------ render-time FOV
 
     private static float screenEffectScale = 1.0F;
     private int culledFov = Integer.MIN_VALUE;

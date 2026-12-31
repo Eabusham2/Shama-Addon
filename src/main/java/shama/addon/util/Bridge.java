@@ -33,8 +33,8 @@ public final class Bridge {
     }
 
     /**
-     * Packets seen on the network thread, handed to the client thread at the start of the next tick, the way the
-     * old client delivered them to its fight code.
+     * Packets seen on the network thread, handed to the client thread at the start of the next tick, where the
+     * fight code expects them.
      */
     public static final class Inbox {
         private final java.util.concurrent.ConcurrentLinkedQueue<net.minecraft.network.packet.Packet<?>> queue = new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -189,7 +189,7 @@ public final class Bridge {
         }
     }
 
-    /** The Meteor GUI accent colour as ARGB, used where the old client followed its own theme accent. */
+    /** The Meteor GUI accent colour as ARGB, used wherever a colour follows the theme. */
     public static int accentArgb() {
         if (meteordevelopment.meteorclient.gui.GuiThemes.get() instanceof meteordevelopment.meteorclient.gui.themes.meteor.MeteorGuiTheme theme) {
             return theme.accentColor.get().getPacked() | 0xFF000000;
@@ -197,7 +197,7 @@ public final class Bridge {
         return 0xFF3584F6;
     }
 
-    /** A big fading title and subtitle in the middle of the screen, from the old client. */
+    /** A big fading title and subtitle in the middle of the screen. */
     public static final class ScreenText {
         private static final float IN = 0.4F;
         private static final float OUT = 0.8F;

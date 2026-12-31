@@ -110,7 +110,7 @@ import net.minecraft.util.math.Direction.Type;
  * number of attempts, then goes to the back of the queue, and finally gets left alone and reported.
  * It never spins on one spot.
  *
- * The engine setting swaps in one of the old client's engines instead, both reading the active Litematica placements
+ * The engine setting swaps in the layer builder or easy place instead, both reading the active Litematica placements
  * (Litematica must be installed): its schematic builder, which builds layer by layer, buys missing blocks on the
  * DonutSMP auction house, walks with Baritone and climbs on leaves, or its easy place printer.
  */
@@ -123,20 +123,20 @@ public class SchematicBuilder extends Module {
     }
 
     public enum Engine {
-        Shama("Shama builder"), Old_Client("Old client builder"), Easy_Place("Easy place");
+        Shama("Shama builder"), Layers("Layer builder"), Easy_Place("Easy place");
 
         private final String label;
 
         Engine(String label) { this.label = label; }
 
-        /** Whether this engine can run: the old client engines read Litematica's placements, so they need it installed. */
+        /** Whether this engine can run: the layer builder and easy place read Litematica's placements, so they need it installed. */
         public boolean usable() { return this == Shama || Litematica.present(); }
 
         @Override public String toString() { return usable() ? label : label + " (needs Litematica)"; }
     }
 
     private final SettingGroup sg = settings.getDefaultGroup();
-    private final Setting<Engine> engine = sg.add(new EnumSetting.Builder<Engine>().name("engine").description("Shama builder is this module's own builder: it reads a .litematic file and places by hand. Old client builder is the old client's schematic builder: it builds the active Litematica placement layer by layer, buying blocks on the DonutSMP auction house, walking with Baritone and climbing on leaves. Easy place is the old client's printer: it places what the active Litematica placements are missing. Both old client engines need Litematica installed: without it they show as needing Litematica and cannot be picked.").defaultValue(Engine.Shama).onChanged(v -> {
+    private final Setting<Engine> engine = sg.add(new EnumSetting.Builder<Engine>().name("engine").description("Shama builder reads a .litematic file and places by hand. Layer builder builds the active Litematica placement layer by layer, buying blocks on the DonutSMP auction house, walking with Baritone and climbing on leaves. Easy place is a printer: it places what the active Litematica placements are missing. Layer builder and Easy place need Litematica installed: without it they show as needing Litematica and cannot be picked.").defaultValue(Engine.Shama).onChanged(v -> {
         if (!v.usable()) {
             ModuleChat.send(this, ModuleChat.body().warn(v.label + " needs Litematica").text(", which is not installed. Staying on Shama builder."));
             this.engine.set(Engine.Shama);
@@ -366,32 +366,32 @@ public class SchematicBuilder extends Module {
 
     public SchematicBuilder() {
         super(shama.addon.ShamaAddon.PLAYER, "schematic-builder++",
-            "Builds a litematica schematic through the ordinary placement path — real rotations eased into rather than snapped to, real faces, scaffolding instead of blocks floating on nothing, and a pace that wanders and tires. Can let Baritone do the walking while every block still goes down by hand. The engine setting also runs the old client's schematic builder or easy place on your Litematica placements.");
+            "Builds a litematica schematic through the ordinary placement path — real rotations eased into rather than snapped to, real faces, scaffolding instead of blocks floating on nothing, and a pace that wanders and tires. Can let Baritone do the walking while every block still goes down by hand. The engine setting also has a layer builder and easy place, which work on your Litematica placements.");
     }
 
-    // ------------------------------------------------------------------ old client engines
+    // ------------------------------------------------------------------ layer builder and easy place
 
-    private final SettingGroup sgOb = settings.createGroup("Old client builder");
-    private final Setting<Boolean> obBuyFromAh = sgOb.add(new BoolSetting.Builder().name("old-buy-from-ah").description("Buy blocks you are missing from the DonutSMP auction house.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<String> obMaxPerListing = sgOb.add(new StringSetting.Builder().name("old-max-per-listing").description("Most to pay for one auction house listing, e.g. 10m.").defaultValue("10m").visible(() -> obBuyFromAh.get() && engine.get() == Engine.Old_Client).build());
-    private final Setting<String> obBudget = sgOb.add(new StringSetting.Builder().name("old-budget").description("Most to spend in total, e.g. 500m. Empty means no limit.").defaultValue("").visible(() -> obBuyFromAh.get() && engine.get() == Engine.Old_Client).build());
-    private final Setting<Integer> obRefresh = sgOb.add(new IntSetting.Builder().name("old-refresh").description("How often to refresh the auction house while buying, in milliseconds.").defaultValue(1000).range(300, 3000).sliderRange(300, 3000).visible(() -> obBuyFromAh.get() && engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obClimb = sgOb.add(new BoolSetting.Builder().name("old-climb").description("Pillar up on leaves to reach high layers.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obSupportLeaves = sgOb.add(new BoolSetting.Builder().name("old-support-leaves").description("Put leaves under blocks that need support while building.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obWalk = sgOb.add(new BoolSetting.Builder().name("old-walk").description("Walk with Baritone between build spots, when Baritone is installed; otherwise the builder's own planner walks.").defaultValue(false).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obCrafterSlots = sgOb.add(new BoolSetting.Builder().name("old-crafter-slots").description("Set crafters' disabled slots to match the schematic.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obClickStates = sgOb.add(new BoolSetting.Builder().name("old-click-states").description("Click repeaters and comparators into the schematic's delay and mode.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obPlaceWater = sgOb.add(new BoolSetting.Builder().name("old-place-water").description("Place the schematic's water and lava.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obSellLeftovers = sgOb.add(new BoolSetting.Builder().name("old-sell-leftovers").description("Sell blocks left over afterwards with /sell.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obKeepTotem = sgOb.add(new BoolSetting.Builder().name("old-keep-totem").description("Keep a totem in your offhand while building.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obRelogOnGhosts = sgOb.add(new BoolSetting.Builder().name("old-relog-ghosts").description("Relog when the world fills with ghost blocks, to get the real ones back.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obPlaceTnt = sgOb.add(new BoolSetting.Builder().name("old-place-tnt").description("Also place TNT from the schematic.").defaultValue(false).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obMachineLast = sgOb.add(new BoolSetting.Builder().name("old-machine-last").description("Place pistons and observers last, so they do not fire while the build goes up.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obFlipLevers = sgOb.add(new BoolSetting.Builder().name("old-flip-levers").description("Flip levers into the schematic's position.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obRelaxFacing = sgOb.add(new BoolSetting.Builder().name("old-relax-facing").description("When a block cannot be placed facing the right way, place it anyway and fix it later.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obEat = sgOb.add(new BoolSetting.Builder().name("old-eat").description("Eat when hungry.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Integer> obTickDelay = sgOb.add(new IntSetting.Builder().name("old-tick-delay").description("Ticks to wait between placements.").defaultValue(1).range(0, 10).sliderRange(0, 10).visible(() -> engine.get() == Engine.Old_Client).build());
-    private final Setting<Boolean> obChatFeedback = sgOb.add(new BoolSetting.Builder().name("old-chat-feedback").description("Say what the builder is doing in chat.").defaultValue(true).visible(() -> engine.get() == Engine.Old_Client).build());
+    private final SettingGroup sgOb = settings.createGroup("Layer builder");
+    private final Setting<Boolean> obBuyFromAh = sgOb.add(new BoolSetting.Builder().name("layer-buy-from-ah").description("Buy blocks you are missing from the DonutSMP auction house.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<String> obMaxPerListing = sgOb.add(new StringSetting.Builder().name("layer-max-per-listing").description("Most to pay for one auction house listing, e.g. 10m.").defaultValue("10m").visible(() -> obBuyFromAh.get() && engine.get() == Engine.Layers).build());
+    private final Setting<String> obBudget = sgOb.add(new StringSetting.Builder().name("layer-budget").description("Most to spend in total, e.g. 500m. Empty means no limit.").defaultValue("").visible(() -> obBuyFromAh.get() && engine.get() == Engine.Layers).build());
+    private final Setting<Integer> obRefresh = sgOb.add(new IntSetting.Builder().name("layer-refresh").description("How often to refresh the auction house while buying, in milliseconds.").defaultValue(1000).range(300, 3000).sliderRange(300, 3000).visible(() -> obBuyFromAh.get() && engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obClimb = sgOb.add(new BoolSetting.Builder().name("layer-climb").description("Pillar up on leaves to reach high layers.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obSupportLeaves = sgOb.add(new BoolSetting.Builder().name("layer-support-leaves").description("Put leaves under blocks that need support while building.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obWalk = sgOb.add(new BoolSetting.Builder().name("layer-walk").description("Walk with Baritone between build spots, when Baritone is installed; otherwise the builder's own planner walks.").defaultValue(false).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obCrafterSlots = sgOb.add(new BoolSetting.Builder().name("layer-crafter-slots").description("Set crafters' disabled slots to match the schematic.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obClickStates = sgOb.add(new BoolSetting.Builder().name("layer-click-states").description("Click repeaters and comparators into the schematic's delay and mode.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obPlaceWater = sgOb.add(new BoolSetting.Builder().name("layer-place-water").description("Place the schematic's water and lava.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obSellLeftovers = sgOb.add(new BoolSetting.Builder().name("layer-sell-leftovers").description("Sell blocks left over afterwards with /sell.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obKeepTotem = sgOb.add(new BoolSetting.Builder().name("layer-keep-totem").description("Keep a totem in your offhand while building.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obRelogOnGhosts = sgOb.add(new BoolSetting.Builder().name("layer-relog-ghosts").description("Relog when the world fills with ghost blocks, to get the real ones back.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obPlaceTnt = sgOb.add(new BoolSetting.Builder().name("layer-place-tnt").description("Also place TNT from the schematic.").defaultValue(false).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obMachineLast = sgOb.add(new BoolSetting.Builder().name("layer-machine-last").description("Place pistons and observers last, so they do not fire while the build goes up.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obFlipLevers = sgOb.add(new BoolSetting.Builder().name("layer-flip-levers").description("Flip levers into the schematic's position.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obRelaxFacing = sgOb.add(new BoolSetting.Builder().name("layer-relax-facing").description("When a block cannot be placed facing the right way, place it anyway and fix it later.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obEat = sgOb.add(new BoolSetting.Builder().name("layer-eat").description("Eat when hungry.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Integer> obTickDelay = sgOb.add(new IntSetting.Builder().name("layer-tick-delay").description("Ticks to wait between placements.").defaultValue(1).range(0, 10).sliderRange(0, 10).visible(() -> engine.get() == Engine.Layers).build());
+    private final Setting<Boolean> obChatFeedback = sgOb.add(new BoolSetting.Builder().name("layer-chat-feedback").description("Say what the builder is doing in chat.").defaultValue(true).visible(() -> engine.get() == Engine.Layers).build());
 
     private final SettingGroup sgEp = settings.createGroup("Easy place");
     private final Setting<Boolean> epAllBlocks = sgEp.add(new BoolSetting.Builder().name("easy-all-blocks").description("Place every missing block, not only the ones you look at.").defaultValue(true).visible(() -> engine.get() == Engine.Easy_Place).build());
@@ -410,21 +410,21 @@ public class SchematicBuilder extends Module {
     private final Setting<Boolean> epChatFeedback = sgEp.add(new BoolSetting.Builder().name("easy-chat-feedback").description("Say what easy place is doing in chat.").defaultValue(true).visible(() -> engine.get() == Engine.Easy_Place).build());
     private final Setting<Boolean> epDebug = sgEp.add(new BoolSetting.Builder().name("easy-debug").description("Write placement details to the log.").defaultValue(false).visible(() -> engine.get() == Engine.Easy_Place).build());
 
-    private final OldBuilder oldBuilder = new OldBuilder();
+    private final LayerBuilder layerBuilder = new LayerBuilder();
     private Engine running;
     private final EasyPlaceEngine easyPlace = new EasyPlaceEngine();
-    private final shama.addon.util.Bridge.Inbox oldInbox = new shama.addon.util.Bridge.Inbox();
+    private final shama.addon.util.Bridge.Inbox layerInbox = new shama.addon.util.Bridge.Inbox();
 
     @EventHandler
     private void onOldPacket(meteordevelopment.meteorclient.events.packets.PacketEvent.Receive event) {
-        if (running == Engine.Old_Client) oldInbox.offer(event.packet);
+        if (running == Engine.Layers) layerInbox.offer(event.packet);
     }
 
     @EventHandler
     private void onOldPreTick(TickEvent.Pre event) {
-        if (running == Engine.Old_Client) {
-            oldInbox.drain(oldBuilder::onPacketApplied);
-            oldBuilder.onPreTick();
+        if (running == Engine.Layers) {
+            layerInbox.drain(layerBuilder::onPacketApplied);
+            layerBuilder.onPreTick();
         } else if (running == Engine.Easy_Place) {
             easyPlace.onPreTick();
         }
@@ -445,12 +445,12 @@ public class SchematicBuilder extends Module {
         running = engine.get();
         if (engine.get() != Engine.Shama) {
             if (!Litematica.present()) {
-                ModuleChat.send(this, ModuleChat.body().warn("Litematica is not installed").text(", which the old client engines need."));
+                ModuleChat.send(this, ModuleChat.body().warn("Litematica is not installed").text(", which this engine needs."));
                 toggle();
                 return;
             }
-            oldInbox.clear();
-            if (engine.get() == Engine.Old_Client) oldBuilder.onEnable();
+            layerInbox.clear();
+            if (engine.get() == Engine.Layers) layerBuilder.onEnable();
             else easyPlace.onEnable();
             return;
         }
@@ -469,10 +469,10 @@ public class SchematicBuilder extends Module {
         running = null;
         if (was != Engine.Shama) {
             if (Litematica.present()) {
-                if (was == Engine.Old_Client) oldBuilder.onDisable();
+                if (was == Engine.Layers) layerBuilder.onDisable();
                 else easyPlace.onDisable();
             }
-            oldInbox.clear();
+            layerInbox.clear();
             return;
         }
         stopWalking();
@@ -1109,8 +1109,8 @@ public class SchematicBuilder extends Module {
         return queue.size() + " left, " + placed + " done" + (skipped > 0 ? ", " + skipped + " skipped" : "");
     }
 
-    /** The old client's schematic builder: builds the active Litematica placement layer by layer, buying missing blocks from the DonutSMP auction house, walking with Baritone or its own planner, climbing on leaves, setting crafter slots, placing water and lava, and selling what is left. */
-    private final class OldBuilder {
+    /** Layer builder: builds the active Litematica placement layer by layer, buying missing blocks from the DonutSMP auction house, walking with Baritone or its own planner, climbing on leaves, setting crafter slots, placing water and lava, and selling what is left. */
+    private final class LayerBuilder {
         private static final int SCAN_TICKS = 20;
         private static final int SCAN_AFTER_PLACE_TICKS = 4;
         private static final int NO_TARGET_TICKS = 4;
@@ -1211,25 +1211,25 @@ public class SchematicBuilder extends Module {
         private final Map<Item, Integer> bought = new HashMap<>();
         private final Map<String, Long> lastFeedbackTick = new HashMap<>();
 
-        OldBuilder() {
+        LayerBuilder() {
             this.placement
                 .setOutcome(
                     new PlacementManager.Outcome() {
                         @Override
                         public void placed(BlockPos pos) {
-                            if (OldBuilder.this.mc.world != null && OldBuilder.this.mc.world.getBlockState(pos).getBlock() instanceof ChestBlock) {
-                                EasyPlace.trace("chest confirmed at " + pos.toShortString() + " as " + OldBuilder.this.mc.world.getBlockState(pos));
+                            if (LayerBuilder.this.mc.world != null && LayerBuilder.this.mc.world.getBlockState(pos).getBlock() instanceof ChestBlock) {
+                                EasyPlace.trace("chest confirmed at " + pos.toShortString() + " as " + LayerBuilder.this.mc.world.getBlockState(pos));
                             }
 
-                            OldBuilder.this.tries.merge(pos.asLong(), 1, Integer::sum);
-                            OldBuilder.this.lastPlaceTick = OldBuilder.this.tick;
-                            OldBuilder.this.verified = false;
+                            LayerBuilder.this.tries.merge(pos.asLong(), 1, Integer::sum);
+                            LayerBuilder.this.lastPlaceTick = LayerBuilder.this.tick;
+                            LayerBuilder.this.verified = false;
                         }
 
                         @Override
                         public void failed(BlockPos pos) {
-                            OldBuilder.this.tries.merge(pos.asLong(), 1, Integer::sum);
-                            OldBuilder.this.lastPlaceTick = OldBuilder.this.tick;
+                            LayerBuilder.this.tries.merge(pos.asLong(), 1, Integer::sum);
+                            LayerBuilder.this.lastPlaceTick = LayerBuilder.this.tick;
                         }
                     }
                 );
@@ -3317,10 +3317,10 @@ public class SchematicBuilder extends Module {
                     this.placement::placeableFrom,
                     new StandPlanner.Support() {
                         public boolean possible(BlockPos pos, Vec3d eye) {
-                            return schematic != null && OldBuilder.this.scaffoldFor(level, schematic.getBlockState(pos), pos, eye) != null;
+                            return schematic != null && LayerBuilder.this.scaffoldFor(level, schematic.getBlockState(pos), pos, eye) != null;
                         }
                         public boolean behind(BlockState expected, BlockPos pos, Vec3d eye) {
-                            return OldBuilder.this.scaffoldFor(level, expected, pos, eye) != null;
+                            return LayerBuilder.this.scaffoldFor(level, expected, pos, eye) != null;
                         }
                     }
                 )
@@ -4502,7 +4502,7 @@ public class SchematicBuilder extends Module {
         }
     }
 
-    /** The old client's easy place: places the blocks missing from active Litematica placements and waits for the server to confirm each one. */
+    /** Easy place: places the blocks missing from active Litematica placements and waits for the server to confirm each one. */
     private final class EasyPlaceEngine {
         private static final int FOV_COLOR = -1275016961;
         private static final double FOV_LENGTH = 6.0;

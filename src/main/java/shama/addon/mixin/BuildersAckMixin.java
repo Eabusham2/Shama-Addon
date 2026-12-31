@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shama.addon.util.Builders.BlockAcks;
 
-/** The old client's builder kit: notes each placement sequence the server acknowledges. */
+/** Builder kit: notes each placement sequence the server acknowledges. */
 @Mixin({ClientPlayNetworkHandler.class})
 public abstract class BuildersAckMixin {
     @Inject(

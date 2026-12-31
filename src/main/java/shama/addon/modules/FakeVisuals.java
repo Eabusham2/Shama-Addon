@@ -73,7 +73,7 @@ import org.slf4j.LoggerFactory;
  * the server and nothing changes what anyone else sees: the pay command is stopped before it leaves,
  * and the sidebar is drawn by this addon rather than coming from the server. It is for screenshots
  * and winding people up, not for getting anything out of the server.
- * Skin change (from the old client) swaps the skin you see on yourself and on other players, on your screen only.
+ * Skin change swaps the skin you see on yourself and on other players, on your screen only.
  */
 public class FakeVisuals extends Module {
     private final SettingGroup sgPay = settings.createGroup("Fake Pay");
@@ -127,7 +127,7 @@ public class FakeVisuals extends Module {
         .defaultValue(new SettingColor(255, 255, 255, 255)).visible(sidebar::get).build());
 
     private final SettingGroup sgStats = settings.createGroup("Fake stats");
-    private final Setting<Boolean> fakeStats = sgStats.add(new BoolSetting.Builder().name("fake-stats").description("The old client's fake stats: on your screen only, show your own name and stats on the server's real sidebar and tab list instead of a separate panel. Blank stats get scrambled numbers.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.stats.onEnable(); else this.stats.onDisable(); } }).build());
+    private final Setting<Boolean> fakeStats = sgStats.add(new BoolSetting.Builder().name("fake-stats").description("On your screen only, show your own name and stats on the server's real sidebar and tab list instead of a separate panel. Blank stats get scrambled numbers.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.stats.onEnable(); else this.stats.onDisable(); } }).build());
     private final Setting<String> fsName = sgStats.add(new StringSetting.Builder().name("fake-name").description("Name to show for you on the sidebar and tab list. Blank keeps your own.").defaultValue("Shama").visible(fakeStats::get).build());
     private final Setting<String> fsMoney = sgStats.add(new StringSetting.Builder().name("fake-money").description("Money to show, e.g. 1.2B. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
     private final Setting<String> fsShards = sgStats.add(new StringSetting.Builder().name("fake-shards").description("Shards to show. Blank scrambles it.").defaultValue("Shama").visible(fakeStats::get).build());
@@ -243,7 +243,7 @@ public class FakeVisuals extends Module {
         if (fakeStats.get()) stats.refresh();
     }
 
-    /** Fake stats: the old client's fake stats. Puts your own name and stats on the server's sidebar and tab list on your screen; blank stats get scrambled numbers. */
+    /** Fake stats. Puts your own name and stats on the server's sidebar and tab list on your screen; blank stats get scrambled numbers. */
     public final class FakeStatsEngine {
         private static final Logger LOGGER = LoggerFactory.getLogger("Shama");
         private static final String OBJECTIVE = "shama_fs";
@@ -919,7 +919,7 @@ public class FakeVisuals extends Module {
         }
     }
 
-    /** Skin change: the old client's skin change. Wear any player's skin on your own screen, on yourself, on everyone else, or both; your first-person arm uses it too. */
+    /** Skin change. Wear any player's skin on your own screen, on yourself, on everyone else, or both; your first-person arm uses it too. */
     private final class SkinChange {
         private volatile SkinChange.CustomSkin selfSkin;
         private volatile SkinChange.CustomSkin othersSkin;

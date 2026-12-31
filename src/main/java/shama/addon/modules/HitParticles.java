@@ -228,7 +228,7 @@ public class HitParticles extends Module {
         if (glyphParticles.get()) glyphs.onRender(event);
     }
 
-    /** Impact bursts: the old client's hit particles. Fires on the attack itself, aims the burst out from where the hit landed (or from all over the body), and adds more particle types, a crits-only option and a target filter. */
+    /** Impact bursts. Fires on the attack itself, aims the burst out from where the hit landed (or from all over the body), and adds more particle types, a crits-only option and a target filter. */
     private final class ImpactBurst {
         private static final String TYPE_CRIT = "Crit";
         private static final String TYPE_MAGIC_CRIT = "Magic Crit";
@@ -368,7 +368,7 @@ public class HitParticles extends Module {
         }
     }
 
-    /** Glyph particles: the old client's particles. Ankh, scarab, sand and spark glyphs drawn in the world for totem pops, flying pearls, arrows and tridents, and your footsteps. */
+    /** Glyph particles. Ankh, scarab, sand and spark glyphs drawn in the world for totem pops, flying pearls, arrows and tridents, and your footsteps. */
     private final class GlyphParticles {
         private static final String GLYPH_ANKH = "Ankh";
         private static final String GLYPH_SCARAB = "Scarab";

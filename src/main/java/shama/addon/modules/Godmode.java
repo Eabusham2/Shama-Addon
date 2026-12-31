@@ -82,7 +82,7 @@ public class Godmode extends Module {
     private final SettingGroup sgDonut = settings.createGroup("DonutSMP no fall");
     private final Setting<Boolean> donutNoFall = sgDonut.add(new BoolSetting.Builder()
         .name("donut-no-fall")
-        .description("The old client's DonutSMP no fall: after a fall of more than 3 blocks it rewrites your movement packets as not on the ground until you have landed for a few packets, so DonutSMP never counts the fall. Used instead of no-fall-damage above.")
+        .description("DonutSMP no fall: after a fall of more than 3 blocks it rewrites your movement packets as not on the ground until you have landed for a few packets, so DonutSMP never counts the fall. Used instead of no-fall-damage above.")
         .defaultValue(false)
         .onChanged(v -> this.donut.reset())
         .build()
@@ -204,7 +204,7 @@ public class Godmode extends Module {
         if (donutNoFall.get()) donut.onPacketSend(event);
     }
 
-    /** The old client's DonutSMP no fall. */
+    /** DonutSMP no fall. */
     private static final class DonutNoFall {
         private static final double TRIGGER_FALL_DISTANCE = 3.0;
         private static final int GROUND_PACKETS_TO_RESET = 4;

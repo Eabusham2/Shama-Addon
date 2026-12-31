@@ -155,7 +155,7 @@ public class OreSpotter extends Module {
     }
 
     public OreSpotter() {
-        super(shama.addon.ShamaAddon.HUNT, "ore-spotter++", "X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as you move. Also has the old client's netherite finder.");
+        super(shama.addon.ShamaAddon.HUNT, "ore-spotter++", "X-ray that highlights ores through terrain, kept smooth so it doesn't stutter as you move. Also has a netherite finder.");
     }
 
     /** Category per block type, worked out once — the scan asks this for every block it reads. */
@@ -192,7 +192,7 @@ public class OreSpotter extends Module {
         return mc.world.getRegistryKey() == net.minecraft.world.World.NETHER;
     }
 
-    // ------------------------------------------------------------------ old client netherite finder
+    // ------------------------------------------------------------------ netherite finder
 
     public enum NfProbeStyle {
         Dots("Dots"), Cubes("Cubes"), Pulses("Pulses");
@@ -205,8 +205,8 @@ public class OreSpotter extends Module {
     }
 
     private final SettingGroup sgNf = settings.createGroup("Netherite finder");
-    private final Setting<Boolean> shamaFinder = sgNf.add(new BoolSetting.Builder().name("shama-finder").description("Run this module's own ore highlighting, everything in the groups above. Untick it to run only the old client's netherite finder below.").defaultValue(true).build());
-    private final Setting<Boolean> netheriteFinder = sgNf.add(new BoolSetting.Builder().name("netherite-finder").description("Also run the old client's netherite finder: in the Nether it boxes the chunk sections where the server's chunk data shows ancient debris hidden inside the stone, with tracers to the nearest ones. Runs alongside this module's own ore highlighting.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.netherite.onEnable(); else this.netherite.onDisable(); } }).build());
+    private final Setting<Boolean> mainFinder = sgNf.add(new BoolSetting.Builder().name("main-finder").description("Run the ore highlighting in the groups above. Untick it to run only the netherite finder below.").defaultValue(true).build());
+    private final Setting<Boolean> netheriteFinder = sgNf.add(new BoolSetting.Builder().name("netherite-finder").description("Also run the netherite finder: in the Nether it boxes the chunk sections where the server's chunk data shows ancient debris hidden inside the stone, with tracers to the nearest ones. Runs alongside the ore highlighting above.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.netherite.onEnable(); else this.netherite.onDisable(); } }).build());
     private final Setting<SettingColor> nfColor = sgNf.add(new ColorSetting.Builder().name("netherite-color").description("Colour of nearby sections.").defaultValue(new SettingColor(255, 122, 0, 255)).visible(netheriteFinder::get).build());
     private final Setting<SettingColor> nfFarColor = sgNf.add(new ColorSetting.Builder().name("netherite-far-color").description("Colour of far sections; the boxes fade from the near colour to this one.").defaultValue(new SettingColor(77, 163, 255, 255)).visible(netheriteFinder::get).build());
     private final Setting<Integer> nfFade = sgNf.add(new IntSetting.Builder().name("netherite-fade-distance").description("Distance over which the colour fades from near to far.").defaultValue(192).range(32, 512).sliderRange(32, 512).visible(netheriteFinder::get).build());
@@ -279,7 +279,7 @@ public class OreSpotter extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (mc.world == null || mc.player == null) return;
         if (mc.world != lastWorld) { lastWorld = mc.world; oresByChunk.clear(); announced.clear(); wasActive = false; }
 
@@ -334,7 +334,7 @@ public class OreSpotter extends Module {
 
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (!wasActive) return;
         if (event.chunk() instanceof WorldChunk wc) queue(wc);
         pruneFar();
@@ -343,7 +343,7 @@ public class OreSpotter extends Module {
     /** Single-block updates (breaks/places) — patch just that block instead of re-scanning. */
     @EventHandler
     private void onBlockUpdate(PacketEvent.Receive event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (mc.world == null || !wasActive || !(event.packet instanceof BlockUpdateS2CPacket p)) return;
         BlockPos pos = p.getPos();
         long ck = ChunkPos.toLong(pos.getX() >> 4, pos.getZ() >> 4);
@@ -418,7 +418,7 @@ public class OreSpotter extends Module {
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (oresByChunk.isEmpty() || !wasActive) return;
         ShapeMode mode = shapeMode.get();
         boolean perOre = colorByOre.get();
@@ -457,7 +457,7 @@ public class OreSpotter extends Module {
         return n + " ores";
     }
 
-    /** The old client's netherite finder: reads the chunk data the server sends in the Nether for ancient debris it hides from view, boxes those chunk sections, and can probe them to pin down each block. */
+    /** Netherite finder: reads the chunk data the server sends in the Nether for ancient debris it hides from view, boxes those chunk sections, and can probe them to pin down each block. */
     private final class NetheriteFinder {
         private static final int MAX_RENDERED_SECTIONS = 128;
         private static final long NOTIFY_COOLDOWN_MS = 2000L;

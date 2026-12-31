@@ -45,8 +45,8 @@ import shama.addon.pvp.PvpKit.SlotReturn;
  *                    item's attack attributes / cooldown so consecutive hits land at full damage faster.
  *   spear swap     : a key that swaps to your Lunge spear and lunges, and reach poke, which stabs with a spear
  *                    when an enemy is past sword reach but inside spear reach.
- *   shield breaker : the old client's shield breaker — swaps to an axe for hits into a raised shield (the bots use it too).
- *   mace           : the old client's mace module — swaps to the best mace for smash hits, with a smash assist.
+ *   shield breaker : swaps to an axe for hits into a raised shield (the bots use it too).
+ *   mace           : swaps to the best mace for smash hits, with a smash assist.
  */
 public class AttributeSwap extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
@@ -329,7 +329,7 @@ public class AttributeSwap extends Module {
         }
     }
 
-    /** Shield breaker: the old client's shield breaker. Swaps to an axe for any hit into a raised shield; Auto also makes the hit. While it is on, the bots count an axe in the hotbar as a way through a shield. */
+    /** Shield breaker. Swaps to an axe for any hit into a raised shield; Auto also makes the hit. While it is on, the bots count an axe in the hotbar as a way through a shield. */
     private final class ShieldBreaker {
         private static final String MODE_PASSIVE = "Passive";
         private static final String MODE_AUTO = "Auto";
@@ -441,7 +441,7 @@ public class AttributeSwap extends Module {
         }
     }
 
-    /** Mace: the old client's mace module. Swaps to the strongest mace for smash hits and can time the smash for you. */
+    /** Mace. Swaps to the strongest mace for smash hits and can time the smash for you. */
     private final class Mace {
         private static final String PICK_DAMAGE = "Damage";
         private static final String PICK_WIND_BURST = "Wind Burst";

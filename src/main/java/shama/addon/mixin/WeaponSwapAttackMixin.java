@@ -13,7 +13,7 @@ import shama.addon.modules.AttributeSwap;
 import shama.addon.pvp.Pvp.MeleeAttacks;
 
 /**
- * The old client's weapon hook: just before the selected slot is synced for an attack, attribute-swap++ gets to swap
+ * Weapon hook: just before the selected slot is synced for an attack, attribute-swap++ gets to swap
  * to an axe (shield breaker) or a mace, so the swap goes out with the hit. Works for your clicks and the bots' hits.
  */
 @Mixin({ClientPlayerInteractionManager.class})

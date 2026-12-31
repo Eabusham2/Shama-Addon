@@ -28,7 +28,7 @@ import net.minecraft.world.Heightmap.Type;
 import shama.addon.pvp.Bots.InventoryCalm;
 import shama.addon.pvp.PvpKit.Aim;
 
-/** Elytra flying from the old client, used by travel++: the glide physics and route planner, picking items into your hands, and eating on the way. */
+/** Elytra flying, used by travel++: the glide physics and route planner, picking items into your hands, and eating on the way. */
 public final class Autopilot {
     private Autopilot() {
     }

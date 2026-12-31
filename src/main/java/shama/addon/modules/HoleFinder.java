@@ -141,7 +141,7 @@ public class HoleFinder extends Module {
     }
 
     private final SettingGroup sgHe = settings.createGroup("Hole ESP");
-    private final Setting<Boolean> holeEsp = sgHe.add(new BoolSetting.Builder().name("hole-esp").description("The old client's hole ESP: box player-dug vertical holes (1x1 and 3x1 shafts), tunnels and staircases in the chunks around you, scanned a few at a time and further ahead while you fly.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.esp.onEnable(); else this.esp.onDisable(); } }).build());
+    private final Setting<Boolean> holeEsp = sgHe.add(new BoolSetting.Builder().name("hole-esp").description("Box player-dug vertical holes (1x1 and 3x1 shafts), tunnels and staircases in the chunks around you, scanned a few at a time and further ahead while you fly.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.esp.onEnable(); else this.esp.onDisable(); } }).build());
     private final Setting<HeSMode> heSMode = sgHe.add(new EnumSetting.Builder<HeSMode>().name("detection").description("What to look for: holes, tunnels, staircases, or a mix.").defaultValue(HeSMode.Holes).visible(holeEsp::get).onChanged(v -> this.esp.resetScan()).build());
     private final Setting<Integer> heSScanRadius = sgHe.add(new IntSetting.Builder().name("scan-radius").description("Chunks around you to scan.").defaultValue(8).range(1, 24).sliderRange(1, 24).visible(holeEsp::get).onChanged(v -> this.esp.resetScan()).build());
     private final Setting<Integer> heSChunksPerTick = sgHe.add(new IntSetting.Builder().name("chunks-tick").description("Most chunks to start scanning each tick.").defaultValue(64).range(1, 100).sliderRange(1, 100).visible(holeEsp::get).build());
@@ -158,7 +158,7 @@ public class HoleFinder extends Module {
     private final Setting<Integer> heSMaxStairHeight = sgHe.add(new IntSetting.Builder().name("max-stair-height").description("Most headroom over a staircase.").defaultValue(5).range(2, 10).sliderRange(2, 10).visible(holeEsp::get).onChanged(v -> this.esp.resetScan()).build());
     private final Setting<Boolean> heSFill = sgHe.add(new BoolSetting.Builder().name("fill").description("Fill the boxes.").defaultValue(true).visible(holeEsp::get).build());
     private final Setting<Boolean> heSOutline = sgHe.add(new BoolSetting.Builder().name("outline").description("Outline the boxes.").defaultValue(true).visible(holeEsp::get).build());
-    private final Setting<Double> heSLineWidth = sgHe.add(new DoubleSetting.Builder().name("line-width").description("Outline thickness (kept for the old client's settings; Meteor draws thin lines).").defaultValue(1.5).range(0.5, 5).sliderRange(0.5, 5).decimalPlaces(1).visible(holeEsp::get).build());
+    private final Setting<Double> heSLineWidth = sgHe.add(new DoubleSetting.Builder().name("line-width").description("Outline thickness. 1.5 and below is the normal thin line.").defaultValue(1.5).range(0.5, 5).sliderRange(0.5, 5).decimalPlaces(1).visible(holeEsp::get).build());
     private final Setting<SettingColor> heSHoleLine = sgHe.add(new ColorSetting.Builder().name("1x1-line").description("Outline colour of 1x1 holes.").defaultValue(new SettingColor(255, 255, 255, 76)).visible(holeEsp::get).build());
     private final Setting<SettingColor> heSHoleFill = sgHe.add(new ColorSetting.Builder().name("1x1-fill").description("Fill colour of 1x1 holes.").defaultValue(new SettingColor(255, 255, 255, 79)).visible(holeEsp::get).build());
     private final Setting<SettingColor> heSHole3Line = sgHe.add(new ColorSetting.Builder().name("3x1-line").description("Outline colour of 3x1 holes.").defaultValue(new SettingColor(102, 102, 102, 38)).visible(holeEsp::get).build());
@@ -470,7 +470,7 @@ public class HoleFinder extends Module {
         if (holeEsp.get()) esp.onRender3D(event);
     }
 
-    /** Hole ESP: the old client's hole ESP. Scans loaded chunks around you a few at a time inside the performance++ budget and boxes vertical holes (1x1 and 3x1), dug tunnels and staircases, scanning further ahead while you fly. */
+    /** Hole ESP. Scans loaded chunks around you a few at a time inside the performance++ budget and boxes vertical holes (1x1 and 3x1), dug tunnels and staircases, scanning further ahead while you fly. */
     private final class HoleEsp {
         private static final String MODE_ALL = "All";
         private static final String MODE_HOLES_TUNNELS = "Holes + Tunnels";
@@ -686,12 +686,25 @@ public class HoleFinder extends Module {
 
                                 meteordevelopment.meteorclient.utils.render.color.Color line = new meteordevelopment.meteorclient.utils.render.color.Color(this.lineColor(hit.type()));
                                 meteordevelopment.meteorclient.utils.render.color.Color side = new meteordevelopment.meteorclient.utils.render.color.Color(this.fillColor(hit.type()));
-                                meteordevelopment.meteorclient.renderer.ShapeMode shape = !fill ? meteordevelopment.meteorclient.renderer.ShapeMode.Lines : (!outline ? meteordevelopment.meteorclient.renderer.ShapeMode.Sides : meteordevelopment.meteorclient.renderer.ShapeMode.Both);
-                                event.renderer.box(hit.box(), side, line, shape, 0);
+                                boolean thick = outline && lineWidth > THIN_LINE;
+                                if (fill || !thick) {
+                                    meteordevelopment.meteorclient.renderer.ShapeMode shape = !fill ? meteordevelopment.meteorclient.renderer.ShapeMode.Lines : (!outline || thick ? meteordevelopment.meteorclient.renderer.ShapeMode.Sides : meteordevelopment.meteorclient.renderer.ShapeMode.Both);
+                                    event.renderer.box(hit.box(), side, line, shape, 0);
+                                }
+                                if (thick) thickBox(mc, hit.box(), line.getPacked(), lineWidth);
                             }
                         }
                     }
                 }
+            }
+        }
+
+        /** The width Meteor's own lines have; anything above it is drawn with the game's lines, which can be thicker. */
+        private static final float THIN_LINE = 1.5F;
+
+        private static void thickBox(MinecraftClient mc, net.minecraft.util.math.Box box, int argb, float width) {
+            try (net.minecraft.world.debug.gizmo.GizmoDrawing.CollectorScope scope = mc.worldRenderer.startDrawingGizmos()) {
+                net.minecraft.world.debug.gizmo.GizmoDrawing.box(box, net.minecraft.client.render.DrawStyle.stroked(argb, width)).ignoreOcclusion();
             }
         }
 

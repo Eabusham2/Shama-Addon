@@ -1358,7 +1358,7 @@ public class StaffDetector extends Module {
         }
     }
 
-    /** Media base finder: the old client's media base finder. After /rtp, says which DonutSMP media are on the goliath you land on, which is where their base most likely is, and keeps a small list on screen. */
+    /** Media base finder. After /rtp, says which DonutSMP media are on the goliath you land on, which is where their base most likely is, and keeps a small list on screen. */
     private final class MediaBaseFinder {
         private static final Logger LOGGER = LoggerFactory.getLogger("Shama");
         private static final String MEDIA_PREFIX = "\ud83d\udcf9";
@@ -1594,7 +1594,7 @@ public class StaffDetector extends Module {
             }
         }
 
-        /** The old client's status box, drawn with Meteor's renderer: a title and the media on your goliath. */
+        /** The status box, drawn with Meteor's renderer: a title and the media on your goliath. */
         private void drawStatusBox() {
             List<String> lines = new ArrayList<>();
             List<Color> colors = new ArrayList<>();

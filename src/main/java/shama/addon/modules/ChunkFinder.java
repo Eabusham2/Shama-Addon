@@ -188,7 +188,7 @@ public class ChunkFinder extends Module {
     // Geology tuning defaults.
     private final Setting<Integer> lineLength = sgGeo.add(new IntSetting.Builder().name("line-length").description("Min vertical run to count as a line.").defaultValue(10).range(4, 30).sliderRange(5, 20).visible(mGeology::get).build());
     private final Setting<Integer> isolationRadius = sgGeo.add(new IntSetting.Builder().name("isolation-radius").description("A line is only counted if no same block sits within this radius (natural rock is clustered).").defaultValue(8).range(2, 20).sliderRange(3, 16).visible(mGeology::get).build());
-    // Per-type deepslate detection (their V1: each type has its own toggle + threshold, each flags independently)
+    // Per-type deepslate detection (each type has its own toggle + threshold, each flags independently)
     private final Setting<Boolean> detectNormalDeepslate = sgGeo.add(new BoolSetting.Builder().name("detect-normal-deepslate").description("Look for ordinary deepslate placed where it shouldn't be. Deepslate only forms deep underground, so finding it up high usually means someone put it there.").defaultValue(true).visible(mGeology::get).build());
     private final Setting<Integer> deepslateThreshold = sgGeo.add(new IntSetting.Builder().name("deepslate-threshold").description("How many suspicious deepslate blocks (of the types ticked above) must be in a chunk before it's flagged. Lower = more sensitive, more false alarms.").defaultValue(2).range(1, 30).sliderRange(1, 20).visible(() -> customThresholds.get() && mGeology.get()).build());
     private final Setting<Boolean> detectCobbledDeepslate = sgGeo.add(new BoolSetting.Builder().name("detect-cobbled-deepslate").description("Look for cobbled deepslate (the cracked kind you get from mining it). It doesn't occur naturally, so a pile of it means player mining/building.").defaultValue(true).visible(mGeology::get).build());
@@ -241,16 +241,16 @@ public class ChunkFinder extends Module {
     }
 
     public ChunkFinder() {
-        super(shama.addon.ShamaAddon.HUNT, "chunk-finder++", "Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity), plus the old client's chunk scanner.");
+        super(shama.addon.ShamaAddon.HUNT, "chunk-finder++", "Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity), plus a chunk scanner.");
     }
 
     private final java.util.Map<Long,Integer> loaded = new java.util.concurrent.ConcurrentHashMap<>();
 
-    // ------------------------------------------------------------------ old client chunk scanner
+    // ------------------------------------------------------------------ chunk scanner
 
-    private final SettingGroup sgCs = settings.createGroup("Old client chunk scanner");
-    private final Setting<Boolean> shamaFinder = sgCs.add(new BoolSetting.Builder().name("shama-finder").description("Run this module's own methods, everything in the groups above. Untick it to run only the old client's chunk scanner below.").defaultValue(true).build());
-    private final Setting<Boolean> chunkScanner = sgCs.add(new BoolSetting.Builder().name("chunk-scanner").description("Also run the old client's chunk scanner: it marks chunks with signs of player activity, like patched-up shafts and stacked blocks that generation would not leave. With the advanced scanner and the world seed, it rebuilds what each chunk should look like and marks what differs. Runs alongside this module's own methods.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.oldScanner.onEnable(); else this.oldScanner.onDisable(); } }).build());
+    private final SettingGroup sgCs = settings.createGroup("Chunk scanner");
+    private final Setting<Boolean> mainFinder = sgCs.add(new BoolSetting.Builder().name("main-finder").description("Run the detection methods in the groups above. Untick it to run only the chunk scanner below.").defaultValue(true).build());
+    private final Setting<Boolean> chunkScanner = sgCs.add(new BoolSetting.Builder().name("chunk-scanner").description("Also run the chunk scanner: it marks chunks with signs of player activity, like patched-up shafts and stacked blocks that generation would not leave. With the advanced scanner and the world seed, it rebuilds what each chunk should look like and marks what differs. Runs alongside the methods above.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.scannerEngine.onEnable(); else this.scannerEngine.onDisable(); } }).build());
     private final Setting<Boolean> csAdvancedScanner = sgCs.add(new BoolSetting.Builder().name("scanner-advanced-scanner").description("Rebuild each chunk's natural terrain, ores and decorations from the world seed and mark blocks that differ. Needs the seed.").defaultValue(false).visible(chunkScanner::get).build());
     private final Setting<String> csSeed = sgCs.add(new StringSetting.Builder().name("scanner-seed").description("World seed for the advanced scanner.").defaultValue("").visible(() -> chunkScanner.get() && csAdvancedScanner.get()).build());
     private final Setting<Integer> csStackHeight = sgCs.add(new IntSetting.Builder().name("scanner-stack-height").description("How tall a stack of out-of-place blocks has to be before it counts.").defaultValue(2).range(2, 5).sliderRange(2, 5).visible(() -> chunkScanner.get() && !csAdvancedScanner.get()).build());
@@ -259,7 +259,7 @@ public class ChunkFinder extends Module {
     private final Setting<Boolean> csTracers = sgCs.add(new BoolSetting.Builder().name("scanner-tracers").description("Draw lines to marked areas.").defaultValue(true).visible(chunkScanner::get).build());
     private final Setting<Boolean> csSound = sgCs.add(new BoolSetting.Builder().name("scanner-sound").description("Play a sound with the popup when a chunk is marked.").defaultValue(true).visible(chunkScanner::get).build());
 
-    private final ChunkScanner oldScanner = new ChunkScanner();
+    private final ChunkScanner scannerEngine = new ChunkScanner();
     private final shama.addon.util.Bridge.Inbox scannerInbox = new shama.addon.util.Bridge.Inbox();
 
     @EventHandler
@@ -269,25 +269,25 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onScannerBlockUpdate(BlockUpdateEvent event) {
-        if (chunkScanner.get()) oldScanner.onBlockUpdate(event);
+        if (chunkScanner.get()) scannerEngine.onBlockUpdate(event);
     }
 
     @EventHandler
     private void onScannerTick(TickEvent.Pre event) {
         scannerInbox.drain(packet -> {
-            if (chunkScanner.get()) oldScanner.onPacketApplied(packet);
+            if (chunkScanner.get()) scannerEngine.onPacketApplied(packet);
         });
-        if (chunkScanner.get()) oldScanner.onTick();
+        if (chunkScanner.get()) scannerEngine.onTick();
     }
 
     @EventHandler
     private void onScannerRender(Render3DEvent event) {
-        if (chunkScanner.get()) oldScanner.onRender3D(event);
+        if (chunkScanner.get()) scannerEngine.onRender3D(event);
     }
 
     @Override
     public void onActivate() {
-        if (chunkScanner.get()) oldScanner.onEnable();
+        if (chunkScanner.get()) scannerEngine.onEnable();
         scannerInbox.clear();
         flagged.clear(); seenEntities.clear(); alerts.clear(); highlights.clear(); scanned.clear();
         scanner = java.util.concurrent.Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "shama-chunkfinder"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY); return t; });
@@ -295,7 +295,7 @@ public class ChunkFinder extends Module {
 
     @Override
     public void onDeactivate() {
-        if (chunkScanner.get()) oldScanner.onDisable();
+        if (chunkScanner.get()) scannerEngine.onDisable();
         scannerInbox.clear();
         flats.clear();
         announced.clear();
@@ -306,7 +306,7 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (!(event.chunk() instanceof WorldChunk chunk)) return;
         long key = zoneKey(chunk.getPos().x, chunk.getPos().z);
         if (!scanned.add(key)) return;                 // each chunk analyzed once, never re-scanned
@@ -322,7 +322,7 @@ public class ChunkFinder extends Module {
     /** Feed a few queued chunks to the scan pool each tick so load spikes are spread out. */
     @EventHandler
     private void onScanPump(TickEvent.Post event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         java.util.concurrent.ExecutorService s = scanner;
         if (s == null || s.isShutdown()) return;
         int budget = scanRate.get();
@@ -456,7 +456,7 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onTick(meteordevelopment.meteorclient.events.world.TickEvent.Post event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         tickLoaded();
         if (mc.world == null || mc.player == null) return;
         if (useMethod(mEntities, true) || useMethod(mVelocity, true)) {
@@ -617,7 +617,7 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onRenderFlats(Render3DEvent event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (!flatClusters.get() || flats.isEmpty() || mc.player == null) return;
         SettingColor fc = flatColor.get();
         Color fill = new Color(fc.r, fc.g, fc.b, fc.a);
@@ -632,7 +632,7 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (mc.player == null || flagged.isEmpty()) return;
         double y = renderY.get();
         Color fill = sideColor.get(), line = lineColor.get();
@@ -700,7 +700,7 @@ public class ChunkFinder extends Module {
     @Override
     public String getInfoString() { return String.valueOf(flagged.size()); }
 
-    /** The old client's chunk scanner: marks chunks with signs of player activity, such as patched mine shafts and stacked blocks that natural generation would not leave, optionally checked against the terrain the world seed should have made. */
+    /** Chunk scanner: marks chunks with signs of player activity, such as patched mine shafts and stacked blocks that natural generation would not leave, optionally checked against the terrain the world seed should have made. */
     private final class ChunkScanner {
         private static final int PROBE_CHUNKS = 48;
         private static final byte OTHER = 0;

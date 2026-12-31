@@ -19,7 +19,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Ocean Monument Finder++ — their actual method: guardians only exist near ocean
+ * Ocean Monument Finder++: guardians only exist near ocean
  * monuments, so any guardian entity in range reveals a nearby monument even before
  * you've seen its prismarine structure. Tracers to each detected guardian.
  */

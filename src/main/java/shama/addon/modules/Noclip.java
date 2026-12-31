@@ -54,7 +54,7 @@ import shama.addon.util.Bridge;
  * That's how the standalone noclip mods do it. On a server the server still
  * collides you, so this is for worlds you host.
  *
- * Boat noclip (from the old client) works on servers: it flies the boat you ride through blocks, pacing the moves
+ * Boat noclip works on servers: it flies the boat you ride through blocks, pacing the moves
  * to what the server accepts.
  */
 public class Noclip extends Module {
@@ -217,7 +217,7 @@ public class Noclip extends Module {
         if (boatNoclip.get()) boat.onPacketSend(event);
     }
 
-    /** Boat noclip: the old client's boat noclip. Flies the boat you ride through blocks and entities, pacing its movement packets to what the server will accept, keeping clear of lava and dodging the fly kick. */
+    /** Boat noclip. Flies the boat you ride through blocks and entities, pacing its movement packets to what the server will accept, keeping clear of lava and dodging the fly kick. */
     /** Turns boat noclip off, for movement-extras++ boat fly, which cannot run at the same time. */
     static void stopBoatNoclip() {
         Noclip m = meteordevelopment.meteorclient.systems.modules.Modules.get().get(Noclip.class);
@@ -562,7 +562,7 @@ public class Noclip extends Module {
         }
     }
 
-    /** The old client's vehicle anti fly kick: dips the vehicle now and then so the server does not count it as flying. */
+    /** Vehicle anti fly kick: dips the vehicle now and then so the server does not count it as flying. */
     public static final class VehicleAntiKick {
         private static final double Y_OFFSET = 0.0313;
         private static final long HOLD_NANOS = 50000000L;
@@ -665,8 +665,8 @@ public class Noclip extends Module {
     }
 
     /**
-     * The old client's vehicle hook: the mixins on Entity.move and the boat paddles ask it what the vehicle should do while
-     * boat noclip, or movement-extras++ boat fly and entity speed (old client engine), drive it.
+     * Vehicle hook: the mixins on Entity.move and the boat paddles ask it what the vehicle should do while
+     * boat noclip, or movement-extras++ boat fly and entity speed (Shama engine), drive it.
      */
     public static final class VehicleHook {
         private static final double DIAGONAL = 1.0 / Math.sqrt(2.0);

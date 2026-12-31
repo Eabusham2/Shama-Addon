@@ -40,13 +40,12 @@ import shama.addon.util.Bridge;
 
 /**
  * Crystal Optim++ — two supports, both toggleable:
- *   desync-fix   : client-side removes crystals you attack immediately (their CrystalOptim:
- *                  "client-side crystal removal for faster crystals"), so a ghost crystal
+ *   desync-fix   : client-side removes crystals you attack immediately, so a ghost crystal
  *                  never blocks your next place/hit.
  *   show-placement: highlights the single best obsidian/bedrock base around the nearest
  *                  target (max target damage under your self-damage cap). Placement helper,
  *                  not an auto-hack — it only shows, you act.
- *   smart-removal : the old client's crystal optimizer. Removes only the crystal your hit really breaks on the
+ *   smart-removal : removes only the crystal your hit really breaks on the
  *                  server and puts it back if the server keeps it.
  */
 public class CrystalOptim extends Module {
@@ -146,7 +145,7 @@ public class CrystalOptim extends Module {
         if (smartRemoval.get()) received.offer(event.packet);
     }
 
-    /** The old client heard about an attack after its packet went out; Meteor says so first, so the target waits here. */
+    /** Meteor announces an attack before its packet goes out, so the target waits here until it has. */
     @EventHandler(priority = meteordevelopment.orbit.EventPriority.LOWEST)
     private void onSmartAttack(AttackEntityEvent event) {
         if (smartRemoval.get() && !event.isCancelled()) attackTarget = event.entity;
@@ -163,7 +162,7 @@ public class CrystalOptim extends Module {
         }
     }
 
-    /** Smart removal: the old client's crystal optimizer. Removes a crystal on your client only when your hit really breaks it on the server, and puts it back if the server keeps it. */
+    /** Smart removal. Removes a crystal on your client only when your hit really breaks it on the server, and puts it back if the server keeps it. */
     private final class SmartRemoval {
         private static final int SAMPLE_CAPACITY = 64;
         private final ItemStack[] heldSamples = new ItemStack[64];

@@ -137,7 +137,7 @@ public class HiddenPlayerDetect extends Module {
 
     private final SettingGroup sgAv = settings.createGroup("Anti vanish");
     private final Setting<Boolean> antiVanish = sgAv.add(new BoolSetting.Builder().name("anti-vanish").description("Work out which players are vanished on DonutSMP from tab-list changes, chat, sounds, block changes, particles and entity traces, and tell you who and why. Uses the DonutSMP staff list in staff-detector++ when it is on.").defaultValue(false).build());
-    private final Setting<Boolean> vanishList = sgAv.add(new BoolSetting.Builder().name("vanish-list").description("Show the old client's on-screen list of who is vanished and why: up to four rows, alerts in red.").defaultValue(true).visible(antiVanish::get).build());
+    private final Setting<Boolean> vanishList = sgAv.add(new BoolSetting.Builder().name("vanish-list").description("Show an on-screen list of who is vanished and why: up to four rows, alerts in red.").defaultValue(true).visible(antiVanish::get).build());
     private final Setting<Integer> vanishListX = sgAv.add(new IntSetting.Builder().name("vanish-list-x").description("List position from the left of the screen.").defaultValue(4).min(0).max(3840).sliderRange(0, 800).visible(() -> antiVanish.get() && vanishList.get()).build());
     private final Setting<Integer> vanishListY = sgAv.add(new IntSetting.Builder().name("vanish-list-y").description("List position from the top of the screen.").defaultValue(40).min(0).max(2160).sliderRange(0, 600).visible(() -> antiVanish.get() && vanishList.get()).build());
 
@@ -2347,7 +2347,7 @@ public class HiddenPlayerDetect extends Module {
         StaffGhost.render();
     }
 
-    // ------------------------------------------------------------------ anti vanish on-screen list (the old client's HUD panel)
+    // ------------------------------------------------------------------ anti vanish on-screen list
 
     @EventHandler
     private void onVanishListRender(meteordevelopment.meteorclient.events.render.Render2DEvent event) {

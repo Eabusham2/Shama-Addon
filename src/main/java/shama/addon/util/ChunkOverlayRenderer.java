@@ -7,7 +7,7 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkPos;
 
-/** Their ChunkOverlayRenderer helper — shared chunk/box drawing used by the finders. */
+/** Shared chunk/box drawing used by the finders. */
 public final class ChunkOverlayRenderer {
     public static void drawChunkBox(Render3DEvent event, ChunkPos chunkPos, SettingColor color, double y1, double y2, ShapeMode mode) {
         double x1 = chunkPos.getStartX(), z1 = chunkPos.getStartZ();

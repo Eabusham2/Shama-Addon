@@ -15,7 +15,7 @@ import net.minecraft.world.chunk.WorldChunk;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** HopperDebug — their module: queue-scans chunks for hoppers below max-y (optionally under deepslate), flags dense chunks. */
+/** HopperDebug — queue-scans chunks for hoppers below max-y (optionally under deepslate), flags dense chunks. */
 public class HopperDebug extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRender = settings.createGroup("Render");

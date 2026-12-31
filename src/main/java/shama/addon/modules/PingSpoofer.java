@@ -54,7 +54,7 @@ import shama.addon.pvp.Pvp.MeleeAttacks;
  * in order — this is the classic "blink"-style desync (your actions reach the
  * server in a burst after the delay). Verified for 1.21.11.
  *
- * Combat fake lag (the old client's fake lag): holds only movement packets, and only while you walk at a
+ * Combat fake lag: holds only movement packets, and only while you walk at a
  * player you aim at (or always); anything you do flushes them first.
  */
 public class PingSpoofer extends Module {
@@ -292,7 +292,7 @@ public class PingSpoofer extends Module {
         if (combatLag.get()) combat.render(event);
     }
 
-    /** Combat fake lag: the old client's fake lag. Holds only your movement packets for a moment, so the server sees you a little behind, and lets anything you do (hits, clicks, chat) flush them straight away. */
+    /** Combat fake lag. Holds only your movement packets for a moment, so the server sees you a little behind, and lets anything you do (hits, clicks, chat) flush them straight away. */
     private final class CombatLag {
         private static final String DYNAMIC = "Dynamic";
         private static final String ALWAYS = "Always";

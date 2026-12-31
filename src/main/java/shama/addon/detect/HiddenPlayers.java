@@ -2581,7 +2581,7 @@ public final class HiddenPlayers {
 
         @Override
         public float getYPos(int firstSlotIndex) {
-            // The old HUD moved toasts below its info bar; Meteor's HUD leaves the corner alone.
+            // Meteor's HUD leaves this corner alone, so toasts start at the top.
             return firstSlotIndex * 32.0F;
         }
 

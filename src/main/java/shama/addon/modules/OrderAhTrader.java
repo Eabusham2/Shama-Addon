@@ -40,11 +40,11 @@ import shama.addon.donut.Donut.SellRoutine;
 import shama.addon.util.Bridge.ModuleChat;
 
 /**
- * Order AH Trader — the old client's DonutSMP trader. Lists an item on the auction house, undercuts the cheapest other
+ * Order AH Trader — a DonutSMP trader. Lists an item on the auction house, undercuts the cheapest other
  * seller, relists when it is beaten, collects sales, and can keep itself stocked by placing /order buy orders. Five
  * product slots are kept; the one picked under product is the one traded.
  *
- * The macro setting also runs two of the old client's other DonutSMP macros instead of the trader: auto sell (keeps
+ * The macro setting also runs two other DonutSMP macros instead of the trader: auto sell (keeps
  * the /sell menu open and sells everything not on a never-sell list) and order dropper (collects one of your orders and
  * drops pages of it, then turns off).
  */
@@ -296,7 +296,7 @@ public class OrderAhTrader extends Module {
         ModuleChat.send(this, body);
     }
 
-    /** Auto sell: the old client's auto sell. Keeps the /sell menu open and keeps selling everything not on the never-sell list. */
+    /** Auto sell. Keeps the /sell menu open and keeps selling everything not on the never-sell list. */
     private final class AutoSell {
         private static final int INVENTORY_SLOTS = 36;
         private static final int CONFIRM_SLOT = 53;
@@ -475,7 +475,7 @@ public class OrderAhTrader extends Module {
         }
     }
 
-    /** Order dropper: the old client's order dropper. Opens one of your orders, collects it and drops the chosen number of pages, then turns off. */
+    /** Order dropper. Opens one of your orders, collects it and drops the chosen number of pages, then turns off. */
     private final class OrderDropper {
         private static final Logger LOGGER = LoggerFactory.getLogger("Shama");
         private static final int ITEM_SLOTS = 45;

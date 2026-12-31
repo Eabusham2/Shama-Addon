@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shama.addon.modules.MovementExtras;
 
-/** movement-extras++ boat fly, old client engine: tells the anti fly kick when the server pulls the vehicle back. */
+/** movement-extras++ boat fly, Shama engine: tells the anti fly kick when the server pulls the vehicle back. */
 @Mixin({ClientPlayNetworkHandler.class})
 public abstract class BoatFlySetbackMixin {
     @Inject(

@@ -157,7 +157,7 @@ import shama.addon.pvp.Bots.InventoryCalm;
 import shama.addon.donut.Donut.SellRoutine;
 import shama.addon.donut.Donut.ServerText;
 
-/** The old client's builder kit, used by schematic-builder++ (old client builder and easy place) and miner++ (area miner): walking and standing, placing and breaking, scaffolding, placement order and server acknowledgements, Litematica placements, and selling leftovers on DonutSMP. */
+/** Builder kit, used by schematic-builder++ (layer builder and easy place) and miner++ (area miner): walking and standing, placing and breaking, scaffolding, placement order and server acknowledgements, Litematica placements, and selling leftovers on DonutSMP. */
 public final class Builders {
     private Builders() {
     }
@@ -177,7 +177,7 @@ public final class Builders {
     }
 
     /**
-     * Litematica, reached by reflection: the old client compiled against Litematica and Shama does not, so the few calls
+     * Litematica, reached by reflection: Shama is not compiled against Litematica, so the few calls
      * the schematic builder and easy place make (the schematic world, the enabled placements' boxes, the render layer
      * range and the schematic ray trace) go through here. Everything answers safely when Litematica is not installed.
      */

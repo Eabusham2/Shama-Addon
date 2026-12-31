@@ -125,7 +125,6 @@ public class ShamaAddon extends MeteorAddon {
     public static final Logger LOG = LogUtils.getLogger();
 
     // Custom category so all Shama modules group together in Meteor's GUI.
-    /** Original Shama modules — everything built for Shama from scratch, including any that later absorbed a merged mode/idea from the gift batch. */
     public static final Category HUNT = new Category("Shama Hunt", Items.SPYGLASS.getDefaultStack());
     public static final Category COMBAT = new Category("Shama Combat", Items.NETHERITE_SWORD.getDefaultStack());
     public static final Category MOVEMENT = new Category("Shama Movement", Items.FEATHER.getDefaultStack());

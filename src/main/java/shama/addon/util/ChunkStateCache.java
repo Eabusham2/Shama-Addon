@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Their ChunkStateCache helper — fingerprints scanned chunks so finders skip re-scanning unchanged ones. */
+/** Fingerprints scanned chunks so finders skip re-scanning unchanged ones. */
 public final class ChunkStateCache {
     private final Set<Long> dirty = ConcurrentHashMap.newKeySet();
     private final Map<Long, Long> fingerprints = new ConcurrentHashMap<>();

@@ -74,7 +74,7 @@ public class AnchorAura extends Module {
     private final Setting<Integer> timingJitter = sgBypass.add(new IntSetting.Builder().name("timing-jitter").description("Randomly vary the step delay by +/- this % so it isn't a perfect fixed rhythm.").defaultValue(0).min(0).max(100).sliderRange(0, 60).build());
 
     public enum Engine { Classic, Precise }
-    private final Setting<Engine> engine = sg.add(new EnumSetting.Builder<Engine>().name("engine").description("Classic is the original bombaura++ (anchors and beds). Precise places, charges and detonates anchors where they hurt the target most and you least, turns at a human pace and keeps clear of loot; its settings are in the Precise engine group.").defaultValue(Engine.Classic).onChanged(e -> engineChanged()).build());
+    private final Setting<Engine> engine = sg.add(new EnumSetting.Builder<Engine>().name("engine").description("Classic places, charges and detonates anchors and beds. Precise places, charges and detonates anchors where they hurt the target most and you least, turns at a human pace and keeps clear of loot; its settings are in the Precise engine group.").defaultValue(Engine.Classic).onChanged(e -> engineChanged()).build());
 
 
     private final SettingGroup sgPa = settings.createGroup("Precise engine");
@@ -101,7 +101,7 @@ public class AnchorAura extends Module {
         if (!(engine.get() == Engine.Classic)) return;
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
 
-        // pick / validate target (their TargetUtils.getPlayerTarget)
+        // pick / validate target (as TargetUtils.getPlayerTarget does)
         if (target == null || !target.isAlive() || mc.player.distanceTo(target) > targetRange.get()) {
             target = null;
             double best = targetRange.get();
@@ -121,7 +121,7 @@ public class AnchorAura extends Module {
         if (placePos == null) return;
 
         boolean bed = mode.get() == Mode.Bed;
-        // self/target damage gate (their DamageUtils.anchorDamage / bedDamage)
+        // self/target damage gate (a rough DamageUtils.anchorDamage / bedDamage)
         double dmgTarget = explosionDamage(target, Vec3d.ofCenter(placePos));
         double dmgSelf = explosionDamage(mc.player, Vec3d.ofCenter(placePos));
         if (dmgTarget < minDamage.get() || dmgSelf > maxSelfDamage.get()) { placePos = null; phase = 0; return; }
@@ -144,7 +144,7 @@ public class AnchorAura extends Module {
     }
 
     private BlockPos findPlace(PlayerEntity t) {
-        // scan around the target for an air spot within place-range (their findPlace)
+        // scan around the target for an air spot within place-range
         BlockPos base = t.getBlockPos();
         for (int dy = 0; dy <= 2; dy++) {
             for (Direction d : Direction.Type.HORIZONTAL) {
@@ -176,7 +176,7 @@ public class AnchorAura extends Module {
         mc.player.swingHand(Hand.MAIN_HAND);
     }
 
-    /** Rough explosion damage falloff by distance (stand-in for their DamageUtils). */
+    /** Rough explosion damage falloff by distance (a rough stand-in for DamageUtils). */
     private double explosionDamage(PlayerEntity e, Vec3d center) {
         double dist = e.getEyePos().distanceTo(center);
         double power = mode.get() == Mode.Bed ? 5.0 : 5.0; // both ~5 power

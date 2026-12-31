@@ -184,9 +184,17 @@ public class SusChunkFinder extends Module {
         .name("kelp-surface-y")
         .description("Y a kelp column's top must reach to count as grown-to-max (ocean surface is 62).")
         .defaultValue(62).min(0).max(120).sliderRange(50, 70).visible(() -> kelp.get() && fullKelpOnly.get()).build());
+    private final Setting<Boolean> inhabitedTime = sgIndirect.add(new BoolSetting.Builder()
+        .name("long-loaded-chunks")
+        .description("Flag chunks players have spent a long time near, from the game's own per-chunk clock. Works in singleplayer and worlds you host; other servers never send this clock, so there it stays quiet.")
+        .defaultValue(false).build());
+    private final Setting<Integer> inhabitedMinutes = sgIndirect.add(new IntSetting.Builder()
+        .name("inhabited-minutes")
+        .description("Minimum inhabited minutes to flag a chunk (180 = three hours).")
+        .defaultValue(180).min(1).max(1440).sliderRange(10, 360).visible(inhabitedTime::get).build());
     private final Setting<Boolean> scannerScore = sgIndirect.add(new BoolSetting.Builder()
         .name("weighted-scoring")
-        .description("Their ChunkScanner weighted scoring, added on top: vine-length + amethyst-cluster-size + full beehives combined into one score.")
+        .description("Weighted scoring on top of the counts: vine length, amethyst cluster size and full beehives combined into one score.")
         .defaultValue(false).build());
     private final Setting<Integer> scannerThreshold = sgIndirect.add(new IntSetting.Builder()
         .name("weighted-min-score").description("Combined scanner score to flag a chunk.").defaultValue(6).min(1).max(50).sliderRange(1,20).visible(() -> customThresholds.get() && scannerScore.get()).build());
@@ -355,10 +363,10 @@ public class SusChunkFinder extends Module {
         super(shama.addon.ShamaAddon.HUNT, "sus-chunk-finder++", "Finds chunks where plants and blocks have overgrown far past natural amounts — a sign someone has been living or AFKing nearby keeping the area loaded. Not a farm finder.");
     }
 
-    // ------------------------------------------------------------------ old client finders
+    // ------------------------------------------------------------------ sus finder and better sus chunk
 
     public enum OsMethod {
-        Classic("Classic"), ANBS_Scan("ANBS+ Scan");
+        Classic("Classic"), Glow_Scan("Glow scan");
 
         private final String label;
 
@@ -367,25 +375,25 @@ public class SusChunkFinder extends Module {
         @Override public String toString() { return label; }
     }
 
-    private final SettingGroup sgOs = settings.createGroup("Old client finders");
-    private final Setting<Boolean> shamaFinder = sgOs.add(new BoolSetting.Builder().name("shama-finder").description("Run this module's own finder, everything in the groups above. Untick it to run only the old client finders below.").defaultValue(true).build());
-    private final Setting<Boolean> oldClientFinder = sgOs.add(new BoolSetting.Builder().name("old-client-finder").description("Also run the old client's sus chunk finder: it flags chunks where kelp, vines, bamboo, cocoa, bee nests or amethyst have grown, reading the server's light data to tell grown geodes from fresh ones, and can mark mined-out geode clusters. Runs alongside this module's own finder.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.oldSus.onEnable(); else this.oldSus.onDisable(); } }).build());
-    private final Setting<OsMethod> osMethod = sgOs.add(new EnumSetting.Builder<OsMethod>().name("sus-method").description("Classic uses the growth signs below; ANBS+ Scan reads amethyst and the server's light data only.").defaultValue(OsMethod.Classic).visible(oldClientFinder::get).onChanged(v -> { if (isActive() && oldClientFinder.get()) this.oldSus.rescan(); }).build());
-    private final Setting<Integer> osSpreadRadius = sgOs.add(new IntSetting.Builder().name("sus-spread-radius").description("Simulation distance of the server, in chunks: how far from you plants keep growing. Chunks further out than this can only have grown while a player was near them.").defaultValue(5).range(2, 16).sliderRange(2, 16).visible(oldClientFinder::get).build());
-    private final Setting<Integer> osSensitivity = sgOs.add(new IntSetting.Builder().name("sus-packet-sensitivity").description("How many signs a chunk needs before it is flagged.").defaultValue(6).range(1, 20).sliderRange(1, 20).visible(oldClientFinder::get).onChanged(v -> this.oldSus.visibleDirty = true).build());
-    private final Setting<SettingColor> osChunkColor = sgOs.add(new ColorSetting.Builder().name("sus-chunk-color").description("Colour of flagged chunks.").defaultValue(new SettingColor(255, 4, 4, 96)).visible(oldClientFinder::get).build());
-    private final Setting<Boolean> osTracers = sgOs.add(new BoolSetting.Builder().name("sus-tracers").description("Draw lines to flagged areas.").defaultValue(true).visible(oldClientFinder::get).build());
-    private final Setting<Boolean> osDetectMined = sgOs.add(new BoolSetting.Builder().name("sus-detect-mined-clusters").description("Also mark geodes that have been mined out (budding amethyst left behind with the clusters gone).").defaultValue(false).visible(oldClientFinder::get).onChanged(v -> { if (isActive() && oldClientFinder.get()) this.oldSus.restartGeodes(); }).build());
-    private final Setting<SettingColor> osMinedColor = sgOs.add(new ColorSetting.Builder().name("sus-mined-color").description("Colour of mined-out geodes.").defaultValue(new SettingColor(166, 77, 255, 96)).visible(() -> oldClientFinder.get() && osDetectMined.get()).build());
-    private final Setting<Boolean> osGrowthKelp = sgOs.add(new BoolSetting.Builder().name("sus-growth-kelp").description("Count fully grown kelp. Classic method only.").defaultValue(true).visible(() -> oldClientFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && oldClientFinder.get()) this.oldSus.rescan(); }).build());
-    private final Setting<Boolean> osGrowthCaveVines = sgOs.add(new BoolSetting.Builder().name("sus-growth-cave-vines").description("Count grown cave vines. Classic method only.").defaultValue(true).visible(() -> oldClientFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && oldClientFinder.get()) this.oldSus.rescan(); }).build());
-    private final Setting<Boolean> osGrowthVines = sgOs.add(new BoolSetting.Builder().name("sus-growth-vines").description("Count grown vines. Classic method only.").defaultValue(true).visible(() -> oldClientFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && oldClientFinder.get()) this.oldSus.rescan(); }).build());
-    private final Setting<Boolean> osGrowthBamboo = sgOs.add(new BoolSetting.Builder().name("sus-growth-bamboo").description("Count grown bamboo. Classic method only.").defaultValue(true).visible(() -> oldClientFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && oldClientFinder.get()) this.oldSus.rescan(); }).build());
-    private final Setting<Boolean> osGrowthCocoa = sgOs.add(new BoolSetting.Builder().name("sus-growth-cocoa").description("Count ripe cocoa. Classic method only.").defaultValue(true).visible(() -> oldClientFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && oldClientFinder.get()) this.oldSus.rescan(); }).build());
-    private final Setting<Boolean> osGrowthBeeNests = sgOs.add(new BoolSetting.Builder().name("sus-growth-bee-nests").description("Count bee nests full of honey. Classic method only.").defaultValue(true).visible(() -> oldClientFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && oldClientFinder.get()) this.oldSus.rescan(); }).build());
+    private final SettingGroup sgOs = settings.createGroup("Sus finder");
+    private final Setting<Boolean> mainFinder = sgOs.add(new BoolSetting.Builder().name("main-finder").description("Run the main finder, everything in the groups above. Untick it to run only the sus finder and better sus chunk below.").defaultValue(true).build());
+    private final Setting<Boolean> susFinder = sgOs.add(new BoolSetting.Builder().name("sus-finder").description("Also run the sus finder: it flags chunks where kelp, vines, bamboo, cocoa, bee nests or amethyst have grown, reading the server's light data to tell grown geodes from fresh ones, and can mark mined-out geode clusters. Runs alongside the main finder.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.susEngine.onEnable(); else this.susEngine.onDisable(); } }).build());
+    private final Setting<OsMethod> osMethod = sgOs.add(new EnumSetting.Builder<OsMethod>().name("sus-method").description("Classic uses the growth signs below; Glow scan reads amethyst and the server's light data only.").defaultValue(OsMethod.Classic).visible(susFinder::get).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
+    private final Setting<Integer> osSpreadRadius = sgOs.add(new IntSetting.Builder().name("sus-spread-radius").description("Simulation distance of the server, in chunks: how far from you plants keep growing. Chunks further out than this can only have grown while a player was near them.").defaultValue(5).range(2, 16).sliderRange(2, 16).visible(susFinder::get).build());
+    private final Setting<Integer> osSensitivity = sgOs.add(new IntSetting.Builder().name("sus-packet-sensitivity").description("How many signs a chunk needs before it is flagged.").defaultValue(6).range(1, 20).sliderRange(1, 20).visible(susFinder::get).onChanged(v -> this.susEngine.visibleDirty = true).build());
+    private final Setting<SettingColor> osChunkColor = sgOs.add(new ColorSetting.Builder().name("sus-chunk-color").description("Colour of flagged chunks.").defaultValue(new SettingColor(255, 4, 4, 96)).visible(susFinder::get).build());
+    private final Setting<Boolean> osTracers = sgOs.add(new BoolSetting.Builder().name("sus-tracers").description("Draw lines to flagged areas.").defaultValue(true).visible(susFinder::get).build());
+    private final Setting<Boolean> osDetectMined = sgOs.add(new BoolSetting.Builder().name("sus-detect-mined-clusters").description("Also mark geodes that have been mined out (budding amethyst left behind with the clusters gone).").defaultValue(false).visible(susFinder::get).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.restartGeodes(); }).build());
+    private final Setting<SettingColor> osMinedColor = sgOs.add(new ColorSetting.Builder().name("sus-mined-color").description("Colour of mined-out geodes.").defaultValue(new SettingColor(166, 77, 255, 96)).visible(() -> susFinder.get() && osDetectMined.get()).build());
+    private final Setting<Boolean> osGrowthKelp = sgOs.add(new BoolSetting.Builder().name("sus-growth-kelp").description("Count fully grown kelp. Classic method only.").defaultValue(true).visible(() -> susFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
+    private final Setting<Boolean> osGrowthCaveVines = sgOs.add(new BoolSetting.Builder().name("sus-growth-cave-vines").description("Count grown cave vines. Classic method only.").defaultValue(true).visible(() -> susFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
+    private final Setting<Boolean> osGrowthVines = sgOs.add(new BoolSetting.Builder().name("sus-growth-vines").description("Count grown vines. Classic method only.").defaultValue(true).visible(() -> susFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
+    private final Setting<Boolean> osGrowthBamboo = sgOs.add(new BoolSetting.Builder().name("sus-growth-bamboo").description("Count grown bamboo. Classic method only.").defaultValue(true).visible(() -> susFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
+    private final Setting<Boolean> osGrowthCocoa = sgOs.add(new BoolSetting.Builder().name("sus-growth-cocoa").description("Count ripe cocoa. Classic method only.").defaultValue(true).visible(() -> susFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
+    private final Setting<Boolean> osGrowthBeeNests = sgOs.add(new BoolSetting.Builder().name("sus-growth-bee-nests").description("Count bee nests full of honey. Classic method only.").defaultValue(true).visible(() -> susFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
 
     private final SettingGroup sgBs = settings.createGroup("Better sus chunk");
-    private final Setting<Boolean> betterSusChunk = sgBs.add(new BoolSetting.Builder().name("better-sus-chunk").description("Also run the old client's better sus chunk: it works the other way round, marking the chunks where growth is not overdue, so someone has been near them recently. Runs alongside this module's own finder.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.betterSus.onEnable(); else this.betterSus.onDisable(); } }).build());
+    private final Setting<Boolean> betterSusChunk = sgBs.add(new BoolSetting.Builder().name("better-sus-chunk").description("Also run better sus chunk: it works the other way round, marking the chunks where growth is not overdue, so someone has been near them recently. Runs alongside the main finder.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.betterSus.onEnable(); else this.betterSus.onDisable(); } }).build());
     private final Setting<Integer> bsSimDistance = sgBs.add(new IntSetting.Builder().name("better-sim-distance").description("Simulation distance of the server, in chunks.").defaultValue(4).range(2, 16).sliderRange(2, 16).visible(betterSusChunk::get).onChanged(v -> this.betterSus.dirty = true).build());
     private final Setting<SettingColor> bsChunkColor = sgBs.add(new ColorSetting.Builder().name("better-chunk-color").description("Colour of marked chunks.").defaultValue(new SettingColor(255, 0, 0, 255)).visible(betterSusChunk::get).build());
     private final Setting<Integer> bsSensitivity = sgBs.add(new IntSetting.Builder().name("better-min-flag").description("How much evidence a chunk needs before it is marked.").defaultValue(40).range(1, 500).sliderRange(1, 500).visible(betterSusChunk::get).build());
@@ -412,51 +420,51 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> bsEvSnow = sgBs.add(new BoolSetting.Builder().name("better-count-snow").description("Count snow as evidence.").defaultValue(true).visible(() -> betterSusChunk.get() && bsCustomEvidence.get()).onChanged(v -> this.betterSus.refreshEvidence()).build());
     private final Setting<Boolean> bsEvIce = sgBs.add(new BoolSetting.Builder().name("better-count-ice").description("Count ice as evidence.").defaultValue(true).visible(() -> betterSusChunk.get() && bsCustomEvidence.get()).onChanged(v -> this.betterSus.refreshEvidence()).build());
 
-    private final OldSusChunk oldSus = new OldSusChunk();
+    private final SusEngine susEngine = new SusEngine();
     private final BetterSusChunk betterSus = new BetterSusChunk();
-    private final shama.addon.util.Bridge.Inbox oldInbox = new shama.addon.util.Bridge.Inbox();
+    private final shama.addon.util.Bridge.Inbox finderInbox = new shama.addon.util.Bridge.Inbox();
 
     @EventHandler
     private void onOldPacket(PacketEvent.Receive event) {
-        if (oldClientFinder.get() || betterSusChunk.get()) oldInbox.offer(event.packet);
+        if (susFinder.get() || betterSusChunk.get()) finderInbox.offer(event.packet);
     }
 
     @EventHandler
     private void onOldBlockUpdate(meteordevelopment.meteorclient.events.world.BlockUpdateEvent event) {
-        if (oldClientFinder.get()) oldSus.onBlockUpdate(event);
+        if (susFinder.get()) susEngine.onBlockUpdate(event);
         if (betterSusChunk.get()) betterSus.onBlockUpdate(event);
     }
 
     @EventHandler
     private void onOldTick(TickEvent.Pre event) {
-        oldInbox.drain(packet -> {
-            if (oldClientFinder.get()) oldSus.onPacketApplied(packet);
+        finderInbox.drain(packet -> {
+            if (susFinder.get()) susEngine.onPacketApplied(packet);
             if (betterSusChunk.get()) betterSus.onPacketApplied(packet);
         });
-        if (oldClientFinder.get()) oldSus.onTick();
+        if (susFinder.get()) susEngine.onTick();
         if (betterSusChunk.get()) betterSus.onTick();
     }
 
     @EventHandler
     private void onOldRender(Render3DEvent event) {
-        if (oldClientFinder.get()) oldSus.onRender3D(event);
+        if (susFinder.get()) susEngine.onRender3D(event);
         if (betterSusChunk.get()) betterSus.onRender3D(event);
     }
 
     @Override
     public void onActivate() {
-        if (oldClientFinder.get()) oldSus.onEnable();
+        if (susFinder.get()) susEngine.onEnable();
         if (betterSusChunk.get()) betterSus.onEnable();
-        oldInbox.clear();
+        finderInbox.clear();
         counts.clear(); kelpFarms.clear(); longGrowth.clear(); highInhabited.clear(); highScanner.clear(); extremeChunks.clear(); susScored.clear(); sourceHistory.clear(); baseChunks.clear(); packetAmethystCounts.clear(); packetAmethystChunks.clear(); announced.clear(); scanned.clear();
         scanner = java.util.concurrent.Executors.newFixedThreadPool(2, r -> { Thread t = new Thread(r, "shama-suschunk"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY); return t; });
     }
 
     @Override
     public void onDeactivate() {
-        if (oldClientFinder.get()) oldSus.onDisable();
+        if (susFinder.get()) susEngine.onDisable();
         if (betterSusChunk.get()) betterSus.onDisable();
-        oldInbox.clear();
+        finderInbox.clear();
         if (scanner != null) { scanner.shutdownNow(); scanner = null; }
         synchronized (pending) { pending.clear(); }
         counts.clear(); kelpFarms.clear(); longGrowth.clear(); highInhabited.clear(); highScanner.clear(); extremeChunks.clear(); susScored.clear(); sourceHistory.clear(); baseChunks.clear(); packetAmethystCounts.clear(); packetAmethystChunks.clear(); announced.clear(); scanned.clear();
@@ -464,7 +472,7 @@ public class SusChunkFinder extends Module {
 
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (playerWasHere.get() && event.chunk() instanceof WorldChunk wc) {
             long now = System.currentTimeMillis();
             var self = shama.addon.util.SelfActivity.INSTANCE;
@@ -490,7 +498,7 @@ public class SusChunkFinder extends Module {
     /** Feed a few queued chunks to the scan pool each tick so load spikes are spread out. */
     @EventHandler
     private void onScanPump(TickEvent.Post event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         java.util.concurrent.ExecutorService s = scanner;
         if (s == null || s.isShutdown()) return;
         int budget = scanRate.get();
@@ -572,6 +580,12 @@ public class SusChunkFinder extends Module {
         counts.put(zoneKey(chunk.getPos().x, chunk.getPos().z), c);
         kelpFarms.put(zoneKey(chunk.getPos().x, chunk.getPos().z), isKelpFarm(chunk));
         longGrowth.put(zoneKey(chunk.getPos().x, chunk.getPos().z), hasLongGrowth(chunk));
+        if (inhabitedTime.get()) {
+            long zone = zoneKey(chunk.getPos().x, chunk.getPos().z);
+            shama.addon.util.InhabitedClock.read(chunk.getPos(), ticks -> {
+                if (ticks >= inhabitedMinutes.get() * 60L * 20L) highInhabited.add(zone); else highInhabited.remove(zone);
+            });
+        }
         if (scannerScore.get()) {
             int sc = computeScannerScore(chunk);
             if (sc >= scaled(scannerThreshold, 6)) highScanner.add(zoneKey(chunk.getPos().x, chunk.getPos().z)); else highScanner.remove(zoneKey(chunk.getPos().x, chunk.getPos().z));
@@ -587,7 +601,7 @@ public class SusChunkFinder extends Module {
         if (counts.size() > 6000) { counts.clear(); kelpFarms.clear(); longGrowth.clear(); highInhabited.clear(); highScanner.clear(); extremeChunks.clear(); susScored.clear(); sourceHistory.clear(); baseChunks.clear(); packetAmethystCounts.clear(); packetAmethystChunks.clear(); announced.clear(); scanned.clear(); } // safety cap on very long sessions
     }
 
-    /** Their full-kelp-chunk detection: flag only if kelpPlantsFound - fullKelpPlants <= 1 (almost every column capped/full = farm). */
+    /** Full kelp chunk detection: flag only if kelpPlantsFound - fullKelpPlants <= 1 (almost every column capped/full = farm). */
     private boolean isKelpFarm(WorldChunk chunk) {
         int columns = 0, maxed = 0;
         java.util.Set<Long> processed = new java.util.HashSet<>();
@@ -625,7 +639,7 @@ public class SusChunkFinder extends Module {
             || p.startsWith("twisting_vines") || p.startsWith("weeping_vines");
     }
 
-    /** Their GrowthFinder maxVineLength method: any growable column at least growth-length tall = grown from chunk-loading over time. */
+    /** Growth length: any growable column at least growth-length tall = grown from chunk-loading over time. */
     private boolean hasLongGrowth(WorldChunk chunk) { return hasGrowthOfLength(chunk, scaled(growthLength, 25)); }
 
     private boolean hasGrowthOfLength(WorldChunk chunk, int gl) {
@@ -653,7 +667,7 @@ public class SusChunkFinder extends Module {
 
     @EventHandler
     private void onPacket(PacketEvent.Receive event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (!packetAmethyst.get() || mc.world == null) return;
         if (!(event.packet instanceof BlockUpdateS2CPacket p)) return;
         String path = shama.addon.util.BlockPaths.of(p.getState().getBlock());
@@ -665,7 +679,7 @@ public class SusChunkFinder extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (mc.world == null) return;
         if (itemScanTick++ % 10 != 0) return;   // only sweep dropped items ~2x/sec, not every tick
         if (mc.player != null) {                 // prune flagged data outside the chunk range
@@ -718,7 +732,7 @@ public class SusChunkFinder extends Module {
 
 
 
-    /** Block/item color used to highlight a chunk by which category triggered (their-block-color idea). */
+    /** Block/item color used to highlight a chunk by which category triggered. */
     private Color triggerColor(int idx, int alpha) {
         return switch (idx) {
             case 18 -> new Color(94, 211, 194, alpha);   // glow ink sac teal
@@ -732,7 +746,7 @@ public class SusChunkFinder extends Module {
 
     @EventHandler
     private void onIndirectPacket(PacketEvent.Receive event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (!indirectDetection.get() || mc.world == null) return;
         if (event.packet instanceof EntitySpawnS2CPacket p) {
             int cx = (int) Math.floor(p.getX()) >> 4, cz = (int) Math.floor(p.getZ()) >> 4;
@@ -766,7 +780,7 @@ public class SusChunkFinder extends Module {
 
     @EventHandler
     private void onIndirectDecay(TickEvent.Post event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         if (!indirectDetection.get() || scoreDecayTicks.get() <= 0) return;
         if (++decayTick % scoreDecayTicks.get() != 0) return;
         indirectScore.replaceAll((k, v) -> v - 1);
@@ -846,7 +860,7 @@ public class SusChunkFinder extends Module {
         };
     }
 
-    /** Beam / floor overlay for chunks caught by indirect scoring (merged from packet-debug). */
+    /** Beam / floor overlay for chunks caught by indirect scoring. */
     private void renderIndirect(Render3DEvent event) {
         if (!indirectDetection.get() || indirectScore.isEmpty()) return;
         if (!indirectBeam.get() && !indirectFloor.get()) return;
@@ -883,7 +897,7 @@ public class SusChunkFinder extends Module {
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (!shamaFinder.get()) return;
+        if (!mainFinder.get()) return;
         renderTraces(event);
         renderIndirect(event);
         if (mc.player == null || counts.isEmpty()) return;
@@ -906,6 +920,7 @@ public class SusChunkFinder extends Module {
             }
             if (!flag && (vines.get() || caveVines.get())
                     && Boolean.TRUE.equals(longGrowth.get(e.getKey()))) { flag = true; trigger = 1; }
+            if (!flag && inhabitedTime.get() && highInhabited.contains(e.getKey())) { flag = true; trigger = -1; }
             if (!flag && scannerScore.get() && highScanner.contains(e.getKey())) { flag = true; trigger = -1; }
             if (!flag && indirectDetection.get() && indirectScore.getOrDefault(e.getKey(), 0) >= scaled(flagScore, 10)) { flag = true; trigger = -1; }
             if (!flag && suspicionScore.get() && susScored.contains(e.getKey())) { flag = true; trigger = -1; }
@@ -964,6 +979,7 @@ public class SusChunkFinder extends Module {
             }
             if (!matched && (vines.get() || caveVines.get())
                     && Boolean.TRUE.equals(longGrowth.get(e.getKey()))) matched = true;
+            if (!matched && inhabitedTime.get() && highInhabited.contains(e.getKey())) matched = true;
             if (!matched && scannerScore.get() && highScanner.contains(e.getKey())) matched = true;
             if (!matched && indirectDetection.get() && indirectScore.getOrDefault(e.getKey(), 0) >= scaled(flagScore, 10)) matched = true;
             if (matched) n++;
@@ -971,8 +987,8 @@ public class SusChunkFinder extends Module {
         return n + " sus";
     }
 
-    /** The old client's sus chunk finder: flags chunks with signs of player activity from grown amethyst, kelp, vines, bamboo, cocoa and bee nests, using the server's light data to tell grown geodes from fresh ones. */
-    private final class OldSusChunk {
+    /** Sus finder: flags chunks with signs of player activity from grown amethyst, kelp, vines, bamboo, cocoa and bee nests, using the server's light data to tell grown geodes from fresh ones. */
+    private final class SusEngine {
         private static final long SCAN_BUDGET_NANOS = 2000000L;
         private static final int MIN_SCANNED_NEIGHBOURS = 3;
         private static final int NO_PACKET_SENSITIVITY = 1;
@@ -986,7 +1002,7 @@ public class SusChunkFinder extends Module {
         private static final int PACKET_MIN_Y = -16;
         private static final int PACKET_MAX_Y = 30;
         private static final String METHOD_CLASSIC = "Classic";
-        private static final String METHOD_ANBS = "ANBS+ Scan";
+        private static final String METHOD_GLOW = "Glow scan";
         private static final int GLOW_CELLS_PER_POINT = 12;
         private static final int GEODE_TOP_Y = 47;
         private static final int MIN_EXPOSED_BUDDING = 10;
@@ -1044,10 +1060,10 @@ public class SusChunkFinder extends Module {
         private int visibleAge;
         private ClientWorld lastLevel;
         private int appliedRadius;
-        private final Long2ObjectOpenHashMap<OldSusChunk.GeodeSlice> geodeSlices = new Long2ObjectOpenHashMap();
+        private final Long2ObjectOpenHashMap<SusEngine.GeodeSlice> geodeSlices = new Long2ObjectOpenHashMap();
         private final Long2IntOpenHashMap geodeWaiting = new Long2IntOpenHashMap();
         private final Long2IntOpenHashMap geodeScanTicks = new Long2IntOpenHashMap();
-        private List<OldSusChunk.GeodeCluster> geodeClusters = List.of();
+        private List<SusEngine.GeodeCluster> geodeClusters = List.of();
         private boolean geodeClustersDirty;
         private LongOpenHashSet minedChunks = new LongOpenHashSet();
         private int minedAge;
@@ -1237,7 +1253,7 @@ public class SusChunkFinder extends Module {
                     int cz = ChunkPos.getPackedZ(key);
                     if (!LevelUtil.isLoaded(level, cx, cz)) {
                         this.waitingSince.remove(key);
-                    } else if ((osMethod.get() == OsMethod.ANBS_Scan) && !this.lightSettled(level, key)) {
+                    } else if ((osMethod.get() == OsMethod.Glow_Scan) && !this.lightSettled(level, key)) {
                         this.lightDirty.add(key);
                     } else {
                         this.waitingSince.remove(key);
@@ -1356,7 +1372,7 @@ public class SusChunkFinder extends Module {
                 this.geodeChunks.remove(key);
             }
 
-            OldSusChunk.ChunkScore raw = this.scoreChunk(chunk, level);
+            SusEngine.ChunkScore raw = this.scoreChunk(chunk, level);
             int bestClusters = this.bestLightClusters.get(key);
             int bestBuds = this.bestLightBuds.get(key);
             if (raw.lightClusters() > bestClusters || raw.lightClusters() == bestClusters && raw.lightBuds() > bestBuds) {
@@ -1426,7 +1442,7 @@ public class SusChunkFinder extends Module {
 
         private static boolean hasLining(WorldChunk chunk) {
             for (ChunkSection section : chunk.getSectionArray()) {
-                if (section != null && !section.isEmpty() && section.hasAny(OldSusChunk::isLining)) {
+                if (section != null && !section.isEmpty() && section.hasAny(SusEngine::isLining)) {
                     return true;
                 }
             }
@@ -1462,11 +1478,11 @@ public class SusChunkFinder extends Module {
             return false;
         }
 
-        private OldSusChunk.ChunkScore scoreChunk(WorldChunk chunk, ClientWorld level) {
+        private SusEngine.ChunkScore scoreChunk(WorldChunk chunk, ClientWorld level) {
             int[] grown = new int[7];
-            if ((osMethod.get() == OsMethod.ANBS_Scan)) {
+            if ((osMethod.get() == OsMethod.Glow_Scan)) {
                 grown[0] = this.glow.scan(level, chunk, null) / 12;
-                return new OldSusChunk.ChunkScore(grown, 0, 0, 0);
+                return new SusEngine.ChunkScore(grown, 0, 0, 0);
             } else {
                 ChunkSection[] sections = chunk.getSectionArray();
                 int minSectionY = chunk.getBottomSectionCoord();
@@ -1503,7 +1519,7 @@ public class SusChunkFinder extends Module {
                 HiddenAmethyst.Reading hidden = HiddenAmethyst.read(level, chunk, this.serverLight, this.hiddenSolids());
                 this.darkVotes = this.darkVotes + hidden.darkVotes();
                 this.glowVotes = this.glowVotes + hidden.glowVotes();
-                return new OldSusChunk.ChunkScore(grown, ungrown, hidden.clusters(), hidden.buds());
+                return new SusEngine.ChunkScore(grown, ungrown, hidden.clusters(), hidden.buds());
             }
         }
 
@@ -1634,7 +1650,7 @@ public class SusChunkFinder extends Module {
                     }
 
                     ChunkSection section = sections[i];
-                    if (section != null && !section.isEmpty() && section.hasAny(OldSusChunk::isLining)) {
+                    if (section != null && !section.isEmpty() && section.hasAny(SusEngine::isLining)) {
                         for (int y = 0; y < 16; y++) {
                             for (int z = 0; z < 16; z++) {
                                 for (int x = 0; x < 16; x++) {
@@ -1687,7 +1703,7 @@ public class SusChunkFinder extends Module {
                 }
 
                 if (!lining.isEmpty()) {
-                    this.geodeSlices.put(key, new OldSusChunk.GeodeSlice(lining.toLongArray(), budding.toLongArray()));
+                    this.geodeSlices.put(key, new SusEngine.GeodeSlice(lining.toLongArray(), budding.toLongArray()));
                     this.geodeClustersDirty = true;
                 }
             }
@@ -1711,7 +1727,7 @@ public class SusChunkFinder extends Module {
 
             LongOpenHashSet mined = new LongOpenHashSet();
 
-            for (OldSusChunk.GeodeCluster cluster : this.geodeClusters) {
+            for (SusEngine.GeodeCluster cluster : this.geodeClusters) {
                 boolean large = cluster.budding() > 0 ? cluster.budding() >= 10 : cluster.lining().length >= 160;
                 if (large && this.settled(level, cluster) && unlit(level, cluster.lining())) {
                     mined.add(cluster.chunk());
@@ -1721,13 +1737,13 @@ public class SusChunkFinder extends Module {
             return mined;
         }
 
-        private List<OldSusChunk.GeodeCluster> clusterGeodes() {
+        private List<SusEngine.GeodeCluster> clusterGeodes() {
             Long2ObjectOpenHashMap<LongArrayList> cells = new Long2ObjectOpenHashMap();
             LongOpenHashSet budding = new LongOpenHashSet();
             ObjectIterator clusters = this.geodeSlices.values().iterator();
 
             while (clusters.hasNext()) {
-                OldSusChunk.GeodeSlice slice = (OldSusChunk.GeodeSlice)clusters.next();
+                SusEngine.GeodeSlice slice = (SusEngine.GeodeSlice)clusters.next();
 
                 for (long packed : slice.lining()) {
                     long cell = BlockPos.asLong(BlockPos.unpackLongX(packed) >> 2, BlockPos.unpackLongY(packed) >> 2, BlockPos.unpackLongZ(packed) >> 2);
@@ -1744,7 +1760,7 @@ public class SusChunkFinder extends Module {
                 }
             }
 
-            List<OldSusChunk.GeodeCluster> clustersx = new ArrayList<>();
+            List<SusEngine.GeodeCluster> clustersx = new ArrayList<>();
             LongOpenHashSet seen = new LongOpenHashSet();
             LongArrayFIFOQueue frontier = new LongArrayFIFOQueue();
             LongIterator var25 = cells.keySet().iterator();
@@ -1781,7 +1797,7 @@ public class SusChunkFinder extends Module {
             return clustersx;
         }
 
-        private static OldSusChunk.GeodeCluster toCluster(long[] lining, LongOpenHashSet budding) {
+        private static SusEngine.GeodeCluster toCluster(long[] lining, LongOpenHashSet budding) {
             int count = 0;
             int minX = Integer.MAX_VALUE;
             int minZ = Integer.MAX_VALUE;
@@ -1807,10 +1823,10 @@ public class SusChunkFinder extends Module {
 
             int centerX = (int)Math.floorDiv(sumX, lining.length);
             int centerZ = (int)Math.floorDiv(sumZ, lining.length);
-            return new OldSusChunk.GeodeCluster(lining, count, minX, minZ, maxX, maxZ, ChunkPos.toLong(centerX >> 4, centerZ >> 4));
+            return new SusEngine.GeodeCluster(lining, count, minX, minZ, maxX, maxZ, ChunkPos.toLong(centerX >> 4, centerZ >> 4));
         }
 
-        private boolean settled(ClientWorld level, OldSusChunk.GeodeCluster cluster) {
+        private boolean settled(ClientWorld level, SusEngine.GeodeCluster cluster) {
             for (int cx = cluster.minX() - 1 >> 4; cx <= cluster.maxX() + 1 >> 4; cx++) {
                 for (int cz = cluster.minZ() - 1 >> 4; cz <= cluster.maxZ() + 1 >> 4; cz++) {
                     long key = ChunkPos.toLong(cx, cz);
@@ -2013,7 +2029,7 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    /** The old client's better sus chunk: marks chunks no player has been near, because natural growth there is overdue; areas with overdue growth rule themselves out. */
+    /** Better sus chunk: marks chunks no player has been near, because natural growth there is overdue; areas with overdue growth rule themselves out. */
     private final class BetterSusChunk {
         private static final String DONUT_BRAND = "DonutFolia";
         private static final int KELP = 0;

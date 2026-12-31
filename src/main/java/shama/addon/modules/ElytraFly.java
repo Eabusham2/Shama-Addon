@@ -12,7 +12,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
 /**
- * ElytraFly++ — elytra flight with their real mode set (collision-safe name; Meteor's own
+ * ElytraFly++ — elytra flight with several modes (collision-safe name; Meteor's own
  * full elytra-fly with autopilot/chest-swap/replenish is built into Meteor if you want that).
  * Modes:
  *   Vanilla  - manual velocity glide; jump/sneak for altitude, fall-multiplier for descent.

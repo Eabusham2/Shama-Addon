@@ -108,7 +108,7 @@ public class CrystalAura extends Module {
     private final Setting<Double> maxSelfDamage = sg.add(new DoubleSetting.Builder().name("max-self-damage").description("Don't act if it would deal more than this much damage to you.").defaultValue(8).min(0).sliderRange(0, 20).build());
 
     public enum Engine { Classic, Precise }
-    private final Setting<Engine> engine = sg.add(new EnumSetting.Builder<Engine>().name("engine").description("Classic is the original crystal-aura++ (the settings in this group, Helpers and Bypass). Precise picks the spot worth the most damage to the target for the least to you, works anchors in with bombaura++ on its Precise engine, turns at a human pace and keeps loot safe; its settings are in the Precise engine group.").defaultValue(Engine.Classic).onChanged(e -> engineChanged()).build());
+    private final Setting<Engine> engine = sg.add(new EnumSetting.Builder<Engine>().name("engine").description("Classic uses the settings in this group, Helpers and Bypass. Precise picks the spot worth the most damage to the target for the least to you, works anchors in with bombaura++ on its Precise engine, turns at a human pace and keeps loot safe; its settings are in the Precise engine group.").defaultValue(Engine.Classic).onChanged(e -> engineChanged()).build());
 
 
     private final SettingGroup sgPr = settings.createGroup("Precise engine");

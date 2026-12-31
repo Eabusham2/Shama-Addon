@@ -5,7 +5,7 @@ import net.minecraft.client.render.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-/** The current field of view, so the old client's chunk overlays keep their lines the same thickness on screen. */
+/** The current field of view, so chunk overlays keep their lines the same thickness on screen. */
 @Mixin({GameRenderer.class})
 public interface AccessorFoglessGameRenderer {
     @Invoker("getFov")

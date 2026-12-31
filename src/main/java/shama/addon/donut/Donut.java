@@ -3413,7 +3413,7 @@ public final class Donut {
         }
     }
 
-    /** DonutSMP goliath map: which goliath (region and number) a position is on. From the old client, used by staff-detector++ media base finder. */
+    /** DonutSMP goliath map: which goliath (region and number) a position is on. Used by staff-detector++ media base finder. */
     public static final class DonutGoliaths {
         public static final int GRID = 36;
         public static final int SQUARE = 12500;

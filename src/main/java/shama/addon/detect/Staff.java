@@ -875,8 +875,6 @@ public final class Staff {
                     return;
                 }
 
-                // The spinning skin-head flash of the old HUD drew through ImGui and is not carried over;
-                // the WATCHING YOU title above and the note after it are.
             }
         }
 

@@ -34,7 +34,7 @@ import org.joml.Vector3fc;
 import shama.addon.mixin.AccessorHandItemLayer;
 import shama.addon.mixin.AccessorHandItemRenderState;
 
-/** First-person hand and knife rendering from the old client: your own arm holding the item, the voxel knife meshes and skins (butterfly, karambit, katana), their materials, the inspect animations and the slash trail. Used by swing-speed++. */
+/** First-person hand and knife rendering: your own arm holding the item, the voxel knife meshes and skins (butterfly, karambit, katana), their materials, the inspect animations and the slash trail. Used by swing-speed++. */
 public final class Knife {
     private Knife() {
     }
