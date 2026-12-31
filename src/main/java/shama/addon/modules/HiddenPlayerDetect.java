@@ -2337,6 +2337,16 @@ public class HiddenPlayerDetect extends Module {
         }
     }
 
+    // ------------------------------------------------------------------ anti vanish title: a vanished player is watching you
+
+    /** Draws the WATCHING YOU title. staff-detector++ draws the same one while its DonutSMP staff list is on, so leave it to that then. */
+    @EventHandler
+    private void onWatchingTitleRender(meteordevelopment.meteorclient.events.render.Render2DEvent event) {
+        if (!antiVanish.get() || StaffDetector.staffList() != null) return;
+        StaffGhost.renderNote(event);
+        StaffGhost.render();
+    }
+
     // ------------------------------------------------------------------ anti vanish on-screen list (the old client's HUD panel)
 
     @EventHandler
