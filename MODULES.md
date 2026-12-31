@@ -620,7 +620,7 @@ Everything block-update based, each its own tick: hidden chunk activity below a 
 - `updates-per-second-cap` — *default `200`*  
   Max block updates counted per chunk per second — high so real farms count fully; only absurd bursts get capped.
 - `forget-when-close` — *default `48`*  
-  Clear a chunk's highlight once you're this close (it's rendered now).
+  Clear a chunk's highlight once you're this close (it's rendered now). Mob clusters stay marked for as long as the mobs are there.
 - `farm-guard` — *default `true`*  
   Stop processing a zone once it floods you with updates. Farms fire thousands of block changes a second, and handling every one is what makes the game stutter near them. The zone is still flagged — it just stops being re-counted.
 - `updates-per-zone-cap` — *default `400`, hidden until enabled*  
@@ -1980,7 +1980,7 @@ Finds chunks where plants and blocks have overgrown far past natural amounts —
 - `glow-ink` — *default `true`, hidden until enabled*  
   Dropped glow ink sacs piling up (glow squid farm).
 - `egg` — *default `true`, hidden until enabled*  
-  Dropped eggs (chicken farm) - uses half the sensitivity (stronger signal).
+  Dropped eggs of any colour (chicken farm) - uses half the sensitivity (stronger signal).
 - `turtle-scute` — *default `true`, hidden until enabled*  
   Dropped turtle scutes (turtle farm).
 - `armadillo-scute` — *default `true`, hidden until enabled*  

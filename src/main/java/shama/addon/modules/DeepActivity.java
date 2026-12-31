@@ -87,7 +87,7 @@ public class DeepActivity extends Module {
     private final Setting<Integer> burstLimit = sg.add(new IntSetting.Builder()
         .name("updates-per-second-cap").description("Max block updates counted per chunk per second — high so real farms count fully; only absurd bursts get capped.").defaultValue(200).min(10).max(2000).sliderRange(50, 500).build());
     private final Setting<Double> clearRange = sg.add(new DoubleSetting.Builder()
-        .name("forget-when-close").description("Clear a chunk's highlight once you're this close (it's rendered now).").defaultValue(48).min(8).sliderRange(16, 128).build());
+        .name("forget-when-close").description("Clear a chunk's highlight once you're this close (it's rendered now). Mob clusters stay marked for as long as the mobs are there.").defaultValue(48).min(8).sliderRange(16, 128).build());
 
     // ===== merged activity-finder: raw block-update positions (any Y) =====
     // ===== amethyst: growth stage reads as activity — a farmed geode is stripped of grown clusters =====
@@ -154,6 +154,10 @@ public class DeepActivity extends Module {
         .defaultValue(40).min(5).max(200).sliderRange(10, 100).visible(mobCluster::get).build());
 
     private int mobTick;
+    /** Height range of the mobs behind a flag, so the box is drawn around them. */
+    private final Map<Long, double[]> mobSpan = new ConcurrentHashMap<>();
+    /** Zones where the last sweep still saw a cluster. */
+    private final Set<Long> mobsNow = ConcurrentHashMap.newKeySet();
 
     private final Setting<Boolean> farmGuard = sg.add(new BoolSetting.Builder()
         .name("farm-guard")
@@ -246,7 +250,7 @@ public class DeepActivity extends Module {
     public DeepActivity() { super(shama.addon.ShamaAddon.HUNT, "deep-activity++", "Everything block-update based, each its own tick: hidden chunk activity below a Y line, raw update positions anywhere, and mining-rate / tunnel alerts."); }
 
     @Override public void onActivate() { counts.clear(); flagged.clear(); chunkLoad.clear(); burstWindow.clear(); bigBurst.clear(); seenItems.clear(); dropCount.clear(); itemsBaselined = false; }
-    @Override public void onDeactivate() { everAlerted.clear(); rawHits.clear(); miningBreaks.clear(); miningCount = 0; miningTimer = 0; counts.clear(); flagged.clear(); chunkLoad.clear(); burstWindow.clear(); bigBurst.clear(); seenItems.clear(); lockHits.clear(); lockedZones.clear(); tickLoad.clear(); farmZones.clear(); amethyst.clear(); }
+    @Override public void onDeactivate() { everAlerted.clear(); rawHits.clear(); miningBreaks.clear(); miningCount = 0; miningTimer = 0; counts.clear(); flagged.clear(); chunkLoad.clear(); burstWindow.clear(); bigBurst.clear(); seenItems.clear(); lockHits.clear(); lockedZones.clear(); mobSpan.clear(); mobsNow.clear(); tickLoad.clear(); farmZones.clear(); amethyst.clear(); }
 
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
@@ -363,8 +367,11 @@ public class DeepActivity extends Module {
         flagged.entrySet().removeIf(en -> {
             ChunkPos cp = new ChunkPos(en.getKey());
             double dx = cp.x * 16 + 8 - mc.player.getX(), dz = cp.z * 16 + 8 - mc.player.getZ();
-            if (dx * dx + dz * dz <= clearSq) { counts.remove(en.getKey()); burstWindow.remove(en.getKey()); bigBurst.remove(en.getKey()); return true; } // rendered now
-            return now - en.getValue() > 600000L;                                           // stale after 10 min
+            boolean gone;
+            if (dx * dx + dz * dz <= clearSq && !mobsNow.contains(en.getKey())) { counts.remove(en.getKey()); burstWindow.remove(en.getKey()); bigBurst.remove(en.getKey()); gone = true; } // rendered now
+            else gone = now - en.getValue() > 600000L;                                      // stale after 10 min
+            if (gone && !lockedZones.contains(en.getKey())) mobSpan.remove(en.getKey());
+            return gone;
         });
     }
 
@@ -374,12 +381,14 @@ public class DeepActivity extends Module {
         return ChunkPos.toLong(Math.floorDiv(cx, n) * n, Math.floorDiv(cz, n) * n);
     }
 
-    private void flag(long ck, String reason) {
+    private void flag(long ck, String reason) { flag(ck, reason, "below Y0"); }
+
+    private void flag(long ck, String reason, String where) {
         if (flagged.putIfAbsent(ck, System.currentTimeMillis()) != null) return; // already flagged
         if (baseLock.get() && lockHits.merge(ck, 1, Integer::sum) >= lockAfter.get()) lockedZones.add(ck);
         if (!everAlerted.add(ck)) return;      // alerted about this zone once already — never nag again
         ChunkPos cp = new ChunkPos(ck);
-        if (chat.get()) shama.addon.util.Chat.warning("[DeepActivity] %s below Y0 at chunk (%d, %d)", reason, cp.x, cp.z);
+        if (chat.get()) shama.addon.util.Chat.warning("[DeepActivity] %s %s at chunk (%d, %d)", reason, where, cp.x, cp.z);
         if (popup.get() && mc.inGameHud != null) {
             mc.inGameHud.setTitleTicks(2, 25, 8);
             mc.inGameHud.setTitle(Text.literal("Hidden Activity").formatted(Formatting.RED));
@@ -409,8 +418,9 @@ public class DeepActivity extends Module {
     /** Mob sweep: many of one type packed together means a farm, even if you can't see it. */
     @EventHandler
     private void onMobTick(TickEvent.Post event) {
-        if (!mobCluster.get() || mc.world == null || mc.player == null) return;
+        if (!mobCluster.get() || mc.world == null || mc.player == null) { mobsNow.clear(); return; }
         if (mobTick++ % Math.max(1, mobScanTicks.get()) != 0) return;
+        mobsNow.clear();
 
         java.util.Map<net.minecraft.entity.EntityType<?>, java.util.List<net.minecraft.util.math.Vec3d>> byType = new java.util.HashMap<>();
         for (Entity e : mc.world.getEntities()) {
@@ -423,18 +433,43 @@ public class DeepActivity extends Module {
         int need = hitsNeeded(mobMin);
         for (var en : byType.entrySet()) {
             var list = en.getValue();
-            if (list.size() < need) continue;
-            for (net.minecraft.util.math.Vec3d centre : list) {
-                int n = 0;
-                for (net.minecraft.util.math.Vec3d other : list)
-                    if (centre.squaredDistanceTo(other) <= r2) n++;
-                if (n >= need) {
-                    flag(zoneKey((int) centre.x >> 4, (int) centre.z >> 4),
-                         n + "x " + en.getKey().getName().getString());
-                    break;
+            // Biggest cluster first, so a small wild herd never hides a farm of the same animal. After
+            // that, any other cluster only counts if it reaches min-mobs on its own.
+            int floor = need;
+            while (list.size() >= floor) {
+                java.util.List<net.minecraft.util.math.Vec3d> best = java.util.List.of();
+                net.minecraft.util.math.Vec3d bestCentre = null;
+                for (net.minecraft.util.math.Vec3d centre : list) {
+                    java.util.List<net.minecraft.util.math.Vec3d> near = new java.util.ArrayList<>();
+                    for (net.minecraft.util.math.Vec3d other : list)
+                        if (centre.squaredDistanceTo(other) <= r2) near.add(other);
+                    if (near.size() > best.size()) { best = near; bestCentre = centre; }
                 }
+                if (best.size() < floor) break;
+                flagMobs(bestCentre, best, en.getKey().getName().getString());
+                java.util.Set<net.minecraft.util.math.Vec3d> taken = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+                taken.addAll(best);
+                list.removeIf(taken::contains);
+                floor = Math.max(need, mobMin.get());
             }
         }
+    }
+
+    private void flagMobs(net.minecraft.util.math.Vec3d centre, java.util.List<net.minecraft.util.math.Vec3d> mobs, String kind) {
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        for (net.minecraft.util.math.Vec3d v : mobs) { lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); }
+        long zone = zoneKey((int) Math.floor(centre.x) >> 4, (int) Math.floor(centre.z) >> 4);
+        // two kinds in one zone share a box tall enough for both
+        double[] old = mobsNow.contains(zone) ? mobSpan.get(zone) : null;
+        mobSpan.put(zone, old == null ? new double[]{lo, hi} : new double[]{Math.min(lo, old[0]), Math.max(hi, old[1])});
+        mobsNow.add(zone);
+        flag(zone, mobs.size() + "x " + kind, "around Y" + (int) Math.floor(centre.y));
+    }
+
+    /** Bottom and top of a zone's box: around the mobs when mobs caused it, otherwise the area below the Y line. */
+    private double[] boxHeight(long zone) {
+        double[] mobs = mobSpan.get(zone);
+        return mobs != null ? new double[]{mobs[0], mobs[1] + 3} : new double[]{mc.world.getBottomY(), yLevel.get()};
     }
 
     private int amethystStage(String path) {
@@ -529,7 +564,9 @@ public class DeepActivity extends Module {
             double x0 = cp.x * 16, z0 = cp.z * 16;
             double dx = x0 + 8 - mc.player.getX(), dz = z0 + 8 - mc.player.getZ();
             if (dx * dx + dz * dz > maxSq) continue;
-            event.renderer.box(x0, mc.world.getBottomY(), z0, x0 + 16, yLevel.get(), z0 + 16, fill, line, ShapeMode.Both, 0);
+            int n = Math.max(1, zoneSize.get());
+            double[] h = boxHeight(key);
+            event.renderer.box(x0, h[0], z0, x0 + 16 * n, h[1], z0 + 16 * n, fill, line, ShapeMode.Both, 0);
         }
         // locked zones stay drawn even once the activity stops and the flag expires
         if (baseLock.get()) {
@@ -539,7 +576,8 @@ public class DeepActivity extends Module {
                 ChunkPos cp = new ChunkPos(key);
                 double x0 = cp.getStartX(), z0 = cp.getStartZ();
                 int n = Math.max(1, zoneSize.get());
-                event.renderer.box(x0, mc.world.getBottomY(), z0, x0 + 16 * n, yLevel.get(), z0 + 16 * n,
+                double[] h = boxHeight(key);
+                event.renderer.box(x0, h[0], z0, x0 + 16 * n, h[1], z0 + 16 * n,
                     lc, ll, ShapeMode.Both, 0);
             }
         }

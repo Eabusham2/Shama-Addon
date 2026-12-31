@@ -169,7 +169,7 @@ public class SusChunkFinder extends Module {
     private static final java.util.Set<Integer> EXCEPTIONAL = java.util.Set.of(0, 1, 2, 3, 4, 6, 8, 9, 10, 13, 14, 15, 16, 17);
     // count is dropped for these — a precise file method governs instead (no natural-growth false positives)
     private static final java.util.Set<Integer> COUNT_SUPERSEDED = java.util.Set.of(1, 3);
-    private static final String[] NAMES = {"kelp", "vines", "cocoa", "cave vines", "amethyst", "rotated deepslate", "bamboo", "bee nest", "dripstone", "sculk", "sugar cane", "containers", "obsidian", "moss", "azalea", "glow lichen", "spore blossom", "big dripleaf", "glow ink", "egg", "turtle scute", "armadillo scute", "sweet berries", "cactus"};
+    private static final String[] NAMES = {"kelp", "vines", "cocoa", "cave vines", "amethyst", "rotated deepslate", "bamboo", "bee nest", "dripstone", "sculk", "sugar cane", "containers", "obsidian", "moss", "azalea", "glow lichen", "spore blossom", "big dripleaf", "glow ink", "egg", "turtle scute", "armadillo scute", "covered holes", "sweet berries", "cactus"};
     private final Setting<Integer> scanRate = sgTypes.add(new IntSetting.Builder()
         .name("scan-rate")
         .description("How many newly loaded chunks to analyse each tick. Lower this if the game stutters while flying or after an RTP; raise it to find things sooner.")
@@ -258,7 +258,7 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> sporeBlossom = sgTypes.add(new BoolSetting.Builder().name("spore-blossom").description("Flag chunks with spore blossoms — a decorated lush-cave base above ground.").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> bigDripleaf = sgTypes.add(new BoolSetting.Builder().name("big-dripleaf").description("Flag chunks with big dripleaf plants — a lush-cave farm/base.").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> glowInk = sgTypes.add(new BoolSetting.Builder().name("glow-ink").description("Dropped glow ink sacs piling up (glow squid farm).").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
-    private final Setting<Boolean> egg = sgTypes.add(new BoolSetting.Builder().name("egg").description("Dropped eggs (chicken farm) - uses half the sensitivity (stronger signal).").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
+    private final Setting<Boolean> egg = sgTypes.add(new BoolSetting.Builder().name("egg").description("Dropped eggs of any colour (chicken farm) - uses half the sensitivity (stronger signal).").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> turtleScute = sgTypes.add(new BoolSetting.Builder().name("turtle-scute").description("Dropped turtle scutes (turtle farm).").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> armadilloScute = sgTypes.add(new BoolSetting.Builder().name("armadillo-scute").description("Dropped armadillo scutes (armadillo farm).").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> cactus = sgTypes.add(new BoolSetting.Builder()
@@ -573,6 +573,10 @@ public class SusChunkFinder extends Module {
                     for (int x = 0; x < 16; x++) {
                         BlockState bs = section.getBlockState(x, y, z);
                         if (bs.isAir()) continue;
+                        if (bs.isOf(Blocks.CACTUS)) {
+                            if (isFullCactus(chunk, x, worldY, z)) c[24]++;
+                            continue;
+                        }
                         count(bs, c, worldY);
                     }
             }
@@ -697,11 +701,11 @@ public class SusChunkFinder extends Module {
             String path = Registries.ITEM.getId(ie.getStack().getItem()).getPath();
             int idx;
             if (path.equals("glow_ink_sac")) idx = 18;
-            else if (path.equals("egg")) idx = 19;
+            else if (path.equals("egg") || path.equals("brown_egg") || path.equals("blue_egg")) idx = 19;   // warm and cold chickens lay their own
             else if (path.equals("turtle_scute")) idx = 20;
             else if (path.equals("armadillo_scute")) idx = 21;
             else continue;
-            long key = new ChunkPos(e.getBlockPos()).toLong();
+            long key = zoneKey(e.getBlockPos().getX() >> 4, e.getBlockPos().getZ() >> 4);
             int[] c = counts.get(key);
             if (c != null) c[idx] += ie.getStack().getCount();
         }
@@ -788,13 +792,22 @@ public class SusChunkFinder extends Module {
     }
 
 
+    /** The third block of a cactus: a plant that has reached full height. Counted once per plant. */
+    private static boolean isFullCactus(WorldChunk chunk, int x, int y, int z) {
+        if (y - 2 < chunk.getBottomY()) return false;
+        BlockPos.Mutable m = new BlockPos.Mutable();
+        int bx = chunk.getPos().getStartX() + x, bz = chunk.getPos().getStartZ() + z;
+        return chunk.getBlockState(m.set(bx, y - 1, bz)).isOf(Blocks.CACTUS)
+            && chunk.getBlockState(m.set(bx, y - 2, bz)).isOf(Blocks.CACTUS)
+            && !chunk.getBlockState(m.set(bx, y - 3, bz)).isOf(Blocks.CACTUS);
+    }
+
     private void count(BlockState bs, int[] c, int worldY) {
         String p = shama.addon.util.BlockPaths.of(bs.getBlock());
         if (p.equals("kelp") || p.equals("kelp_plant")) c[0]++;
         else if (p.equals("vine")) c[1]++;
         else if (p.equals("cocoa")) c[2]++;
         else if (p.equals("sweet_berry_bush")) c[23]++;
-        else if (p.equals("cactus")) c[24]++;
         else if (p.equals("cave_vines") || p.equals("cave_vines_plant")) c[3]++;
         else if (p.contains("amethyst")) {
             boolean ok;
