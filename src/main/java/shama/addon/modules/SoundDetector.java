@@ -103,10 +103,10 @@ public class SoundDetector extends Module {
             EntityType.ITEM_FRAME, EntityType.MINECART, EntityType.ARMOR_STAND, EntityType.WITHER, EntityType.END_CRYSTAL)
         .build());
     private final Setting<List<Item>> items = sgSources.add(new ItemListSetting.Builder()
-        .name("items").description("Items whose sounds are marked where they were used: a totem popping, bone meal, flint and steel, a bucket, a crossbow, a shield blocking. Any one hoe, axe or shovel covers them all, and any armour piece covers putting armour on.")
+        .name("items").description("Items whose sounds are marked where they were used: a totem popping, bone meal, flint and steel, a bucket, a crossbow, a shield blocking. Any one hoe, axe or shovel covers them all, and any armour piece covers putting armour on. An egg also covers chickens laying, an armadillo scute covers one being shed or brushed off, and a goat horn covers one snapping off.")
         .defaultValue(Items.TOTEM_OF_UNDYING, Items.BONE_MEAL, Items.FLINT_AND_STEEL, Items.FIRE_CHARGE, Items.TRIDENT,
             Items.CROSSBOW, Items.SHIELD, Items.CHORUS_FRUIT, Items.BUCKET, Items.IRON_HOE, Items.IRON_AXE,
-            Items.NETHERITE_CHESTPLATE, Items.GOAT_HORN, Items.MACE)
+            Items.NETHERITE_CHESTPLATE, Items.GOAT_HORN, Items.MACE, Items.EGG, Items.ARMADILLO_SCUTE)
         .build());
 
     // ---------------------------------------------------------------- render
@@ -158,6 +158,7 @@ public class SoundDetector extends Module {
     private final Map<String, Block> blockBySubject = new HashMap<>();
     private final Map<String, EntityType<?>> entityBySubject = new HashMap<>();
     private final Map<String, Item> itemBySubject = new HashMap<>();
+    private final Map<String, Item> itemByDropSound = new HashMap<>();
     private final Set<Block> blockSet = new HashSet<>();
     private int listHash;
 
@@ -228,15 +229,26 @@ public class SoundDetector extends Module {
         return s;
     }
 
+    /** Sounds an animal makes as it gives up an item, which count as that item. */
+    private static List<String> dropSounds(Item i) {
+        if (i == Items.EGG || i == Items.BROWN_EGG || i == Items.BLUE_EGG) return List.of("entity.chicken.egg", "entity.egg.throw");
+        if (i == Items.ARMADILLO_SCUTE) return List.of("entity.armadillo.scute_drop", "entity.armadillo.brush");
+        if (i == Items.GOAT_HORN) return List.of("entity.goat.horn_break");
+        return List.of();
+    }
+
     /** Rebuild the lookups when the picks change. */
     private void refreshLists() {
         int h = blocks.get().hashCode() * 31 * 31 + entities.get().hashCode() * 31 + items.get().hashCode();
         if (h == listHash) return;
         listHash = h;
-        blockBySubject.clear(); entityBySubject.clear(); itemBySubject.clear(); blockSet.clear();
+        blockBySubject.clear(); entityBySubject.clear(); itemBySubject.clear(); itemByDropSound.clear(); blockSet.clear();
         for (Block b : blocks.get()) { blockSet.add(b); for (String s : blockSubjects(b)) blockBySubject.putIfAbsent(s, b); }
         for (EntityType<?> t : entities.get()) for (String s : entitySubjects(t)) entityBySubject.putIfAbsent(s, t);
-        for (Item i : items.get()) for (String s : itemSubjects(i)) itemBySubject.putIfAbsent(s, i);
+        for (Item i : items.get()) {
+            for (String s : itemSubjects(i)) itemBySubject.putIfAbsent(s, i);
+            for (String s : dropSounds(i)) itemByDropSound.putIfAbsent(s, i);
+        }
     }
 
     private static String idOf(RegistryEntry<SoundEvent> e) {
@@ -264,6 +276,8 @@ public class SoundDetector extends Module {
             case "entity" -> {
                 EntityType<?> t = entityBySubject.get(subject);
                 if (t != null) return new Source(Kind.Entity, t.getName().getString());
+                Item dropped = itemByDropSound.get(path);
+                if (dropped != null) return new Source(Kind.Item, new ItemStack(dropped).getName().getString());
                 if (subject.equals("generic") && parts.length > 2) {
                     String act = parts[2];
                     if ((act.equals("eat") || act.equals("drink")) && entities.get().contains(EntityType.PLAYER))

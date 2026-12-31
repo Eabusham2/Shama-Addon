@@ -1735,8 +1735,8 @@ Marks where sounds come from — chests, furnaces, pistons, villagers, players, 
 
 - `blocks` — *default `Blocks.CHEST, Blocks.TRAPPED_CHEST, Blocks.ENDER_CHEST, Blocks.BARREL, Blocks.SHULKER_BOX, Blocks.FURNACE, Blocks.BLAST_FURNACE, Blocks.SMOKER, Blocks.BREWING_STAND, Blocks.ANVIL, Blocks.PISTON, Blocks.STICKY_PISTON, Blocks.DISPENSER, Blocks.NOTE_BLOCK, Blocks.NETHER_PORTAL, Blocks.BEACON, Blocks.CONDUIT, Blocks.RESPAWN_ANCHOR, Blocks.BELL, Blocks.COMPOSTER, Blocks.GRINDSTONE, Blocks.SMITHING_TABLE, Blocks.ENCHANTING_TABLE, Blocks.OAK_DOOR, Blocks.IRON_DOOR, Blocks.OAK_TRAPDOOR, Blocks.OAK_FENCE_GATE, Blocks.LEVER, Blocks.CRAFTER, Blocks.JUKEBOX, Blocks.CAMPFIRE`*  
   Blocks whose sounds are marked: opening, firing, brewing, working, ringing and so on. A wooden door covers every wooden door, a shulker box every colour, a piston both kinds. Somebody breaking one of these is marked as well.
-- `items` — *default `Items.TOTEM_OF_UNDYING, Items.BONE_MEAL, Items.FLINT_AND_STEEL, Items.FIRE_CHARGE, Items.TRIDENT, Items.CROSSBOW, Items.SHIELD, Items.CHORUS_FRUIT, Items.BUCKET, Items.IRON_HOE, Items.IRON_AXE, Items.NETHERITE_CHESTPLATE, Items.GOAT_HORN, Items.MACE`*  
-  Items whose sounds are marked where they were used: a totem popping, bone meal, flint and steel, a bucket, a crossbow, a shield blocking. Any one hoe, axe or shovel covers them all, and any armour piece covers putting armour on.
+- `items` — *default `Items.TOTEM_OF_UNDYING, Items.BONE_MEAL, Items.FLINT_AND_STEEL, Items.FIRE_CHARGE, Items.TRIDENT, Items.CROSSBOW, Items.SHIELD, Items.CHORUS_FRUIT, Items.BUCKET, Items.IRON_HOE, Items.IRON_AXE, Items.NETHERITE_CHESTPLATE, Items.GOAT_HORN, Items.MACE, Items.EGG, Items.ARMADILLO_SCUTE`*  
+  Items whose sounds are marked where they were used: a totem popping, bone meal, flint and steel, a bucket, a crossbow, a shield blocking. Any one hoe, axe or shovel covers them all, and any armour piece covers putting armour on. An egg also covers chickens laying, an armadillo scute covers one being shed or brushed off, and a goat horn covers one snapping off.
 
 **Render**
 
@@ -1985,6 +1985,8 @@ Finds chunks where plants and blocks have overgrown far past natural amounts —
   Dropped turtle scutes (turtle farm).
 - `armadillo-scute` — *default `true`, hidden until enabled*  
   Dropped armadillo scutes (armadillo farm).
+- `goat-horn` — *default `true`, hidden until enabled*  
+  Dropped goat horns (goat horn farm) - uses half the sensitivity, because a wild goat rarely loses one.
 - `cactus` — *default `true`, hidden until enabled*  
   Cactus grown to full height — like sugar cane, it only stacks up when the chunk stays loaded, so tall cactus means someone is active nearby.
 - `sweet-berries` — *default `true`, hidden until enabled*  

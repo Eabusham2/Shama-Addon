@@ -169,7 +169,7 @@ public class SusChunkFinder extends Module {
     private static final java.util.Set<Integer> EXCEPTIONAL = java.util.Set.of(0, 1, 2, 3, 4, 6, 8, 9, 10, 13, 14, 15, 16, 17);
     // count is dropped for these — a precise file method governs instead (no natural-growth false positives)
     private static final java.util.Set<Integer> COUNT_SUPERSEDED = java.util.Set.of(1, 3);
-    private static final String[] NAMES = {"kelp", "vines", "cocoa", "cave vines", "amethyst", "rotated deepslate", "bamboo", "bee nest", "dripstone", "sculk", "sugar cane", "containers", "obsidian", "moss", "azalea", "glow lichen", "spore blossom", "big dripleaf", "glow ink", "egg", "turtle scute", "armadillo scute", "covered holes", "sweet berries", "cactus"};
+    private static final String[] NAMES = {"kelp", "vines", "cocoa", "cave vines", "amethyst", "rotated deepslate", "bamboo", "bee nest", "dripstone", "sculk", "sugar cane", "containers", "obsidian", "moss", "azalea", "glow lichen", "spore blossom", "big dripleaf", "glow ink", "egg", "turtle scute", "armadillo scute", "covered holes", "sweet berries", "cactus", "goat horn"};
     private final Setting<Integer> scanRate = sgTypes.add(new IntSetting.Builder()
         .name("scan-rate")
         .description("How many newly loaded chunks to analyse each tick. Lower this if the game stutters while flying or after an RTP; raise it to find things sooner.")
@@ -261,6 +261,7 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> egg = sgTypes.add(new BoolSetting.Builder().name("egg").description("Dropped eggs of any colour (chicken farm) - uses half the sensitivity (stronger signal).").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> turtleScute = sgTypes.add(new BoolSetting.Builder().name("turtle-scute").description("Dropped turtle scutes (turtle farm).").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> armadilloScute = sgTypes.add(new BoolSetting.Builder().name("armadillo-scute").description("Dropped armadillo scutes (armadillo farm).").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
+    private final Setting<Boolean> goatHorn = sgTypes.add(new BoolSetting.Builder().name("goat-horn").description("Dropped goat horns (goat horn farm) - uses half the sensitivity, because a wild goat rarely loses one.").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> cactus = sgTypes.add(new BoolSetting.Builder()
         .name("cactus").description("Cactus grown to full height — like sugar cane, it only stacks up when the chunk stays loaded, so tall cactus means someone is active nearby.").defaultValue(true).visible(() -> preset.get() == TypePreset.Custom).build());
     private final Setting<Boolean> sweetBerries = sgTypes.add(new BoolSetting.Builder()
@@ -666,7 +667,7 @@ public class SusChunkFinder extends Module {
         return p.equals("kelp") || p.equals("kelp_plant");
     }
 
-    /** Count dropped glow-ink/egg/turtle-scute/armadillo-scute items per chunk each tick (they pile up under farms). */
+    /** Count dropped glow-ink/egg/turtle-scute/armadillo-scute/goat-horn items per chunk each tick (they pile up under farms). */
     private int itemScanTick;
 
     @EventHandler
@@ -695,7 +696,7 @@ public class SusChunkFinder extends Module {
             scanned.removeIf(k -> Math.abs(new ChunkPos(k).x - pcx) > r || Math.abs(new ChunkPos(k).z - pcz) > r);
         }
         // reset item indices on every tracked chunk, then recount live item entities
-        for (int[] c : counts.values()) { c[18] = 0; c[19] = 0; c[20] = 0; c[21] = 0; }
+        for (int[] c : counts.values()) { c[18] = 0; c[19] = 0; c[20] = 0; c[21] = 0; c[25] = 0; }
         for (Entity e : mc.world.getEntities()) {
             if (!(e instanceof ItemEntity ie)) continue;
             String path = Registries.ITEM.getId(ie.getStack().getItem()).getPath();
@@ -704,6 +705,7 @@ public class SusChunkFinder extends Module {
             else if (path.equals("egg") || path.equals("brown_egg") || path.equals("blue_egg")) idx = 19;   // warm and cold chickens lay their own
             else if (path.equals("turtle_scute")) idx = 20;
             else if (path.equals("armadillo_scute")) idx = 21;
+            else if (path.equals("goat_horn")) idx = 25;
             else continue;
             long key = zoneKey(e.getBlockPos().getX() >> 4, e.getBlockPos().getZ() >> 4);
             int[] c = counts.get(key);
@@ -743,6 +745,7 @@ public class SusChunkFinder extends Module {
             case 19 -> new Color(235, 225, 195, alpha);   // egg cream
             case 20 -> new Color(120, 185, 95, alpha);    // turtle scute green
             case 21 -> new Color(150, 110, 75, alpha);    // armadillo scute brown
+            case 25 -> new Color(205, 190, 165, alpha);   // goat horn bone
             case 22 -> new Color(70, 45, 100, alpha);     // filled-hole obsidian purple
             default -> null;
         };
@@ -835,7 +838,7 @@ public class SusChunkFinder extends Module {
     /** Growables: plants and blocks that only pile up while a chunk stays loaded. */
     private static final java.util.Set<Integer> GROWABLES = java.util.Set.of(0, 1, 2, 3, 6, 8, 9, 10, 13, 14, 15, 16, 17, 23, 24);
     /** Storage, player-placed blocks and dropped-item signals. */
-    private static final java.util.Set<Integer> CONTAINERS = java.util.Set.of(4, 5, 7, 11, 12, 18, 19, 20, 21, 22);
+    private static final java.util.Set<Integer> CONTAINERS = java.util.Set.of(4, 5, 7, 11, 12, 18, 19, 20, 21, 22, 25);
 
     private boolean enabled(int i) {
         switch (preset.get()) {
@@ -869,6 +872,7 @@ public class SusChunkFinder extends Module {
             case 19 -> egg.get();
             case 20 -> turtleScute.get();
             case 21 -> armadilloScute.get();
+            case 25 -> goatHorn.get();
             default -> coveredHoles.get();      // 22 = covered holes, kept here as a chunk-level signal
         };
     }
@@ -926,7 +930,7 @@ public class SusChunkFinder extends Module {
                 if (!enabled(i)) continue;
                 if (i == 0 && fullKelpOnly.get()) { if (Boolean.TRUE.equals(kelpFarms.get(e.getKey()))) { flag = true; trigger = 0; break; } continue; }
                 if (COUNT_SUPERSEDED.contains(i)) continue; // vines/cave-vines: length method governs, count would false-positive
-                int t = (i == 19) ? Math.max(1, sens / 2) : sens; // egg uses half sensitivity
+                int t = (i == 19 || i == 25) ? Math.max(1, sens / 2) : sens; // eggs and horns use half sensitivity
                 if (EXCEPTIONAL.contains(i)) t += exceptionAmount.get(); // natural types need more before flagging
                 if (i == 4) t = hitsNeeded(amethystMinClusters) + (EXCEPTIONAL.contains(4) ? exceptionAmount.get() : 0); // amethyst has its own threshold
                 if (c[i] >= t) { flag = true; trigger = i; break; }
@@ -984,7 +988,7 @@ public class SusChunkFinder extends Module {
             for (int i = 0; i < c.length; i++) {
                 if (!enabled(i)) continue;
                 if (i == 0 && fullKelpOnly.get()) { if (Boolean.TRUE.equals(kelpFarms.get(e.getKey()))) { matched = true; break; } continue; }
-                int t = (i == 19) ? Math.max(1, sens / 2) : sens;
+                int t = (i == 19 || i == 25) ? Math.max(1, sens / 2) : sens;
                 if (COUNT_SUPERSEDED.contains(i)) continue;
                 if (EXCEPTIONAL.contains(i)) t += exceptionAmount.get();
                 if (i == 4) t = hitsNeeded(amethystMinClusters) + (EXCEPTIONAL.contains(4) ? exceptionAmount.get() : 0);
