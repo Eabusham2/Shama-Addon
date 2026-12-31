@@ -9,7 +9,8 @@ rather than after. They look for the things that have actually gone wrong here b
   * imports that are unused, or listed twice
   * a setting declared and then never read, which means a menu option that does nothing
   * @EventHandler separated from its method, or stuck on something that is not an event handler
-  * two settings in one module sharing a name, which Meteor cannot tell apart
+  * two settings in one module sharing a name, which Meteor cannot tell apart, counting the parts
+    that live inside it
   * a setting or group used above the line that declares it
   * .visible() pointed at a setting that is not a Boolean
   * a module missing its ++ suffix or its description
@@ -29,6 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src", "main", "java")
 RES = os.path.join(ROOT, "src", "main", "resources")
 MODULES = os.path.join(SRC, "shama", "addon", "modules")
+PARTS = os.path.join(SRC, "shama", "addon", "parts")
 
 problems = []
 
@@ -158,6 +160,25 @@ def check_settings(path, text):
             note("NO-GROUP", name, m.group(1))
 
 
+def check_parts():
+    """A part puts its settings in the module that creates it, so names and groups must not clash there either."""
+    texts = {os.path.basename(p)[:-5]: open(p, encoding="utf-8").read() for p in java_files(PARTS)}
+    used = set()
+    for path in java_files(MODULES):
+        text = open(path, encoding="utf-8").read()
+        mine = [p for p in texts if re.search(r"new " + p + r"\(this\)", text)]
+        if not mine:
+            continue
+        used.update(mine)
+        whole = [text] + [texts[p] for p in mine]
+        for pattern, kind in ((r'\.name\("([a-z0-9 ()_\-]+)"\)', "DUP-SETTING"), (r'createGroup\("([^"]+)"', "DUP-GROUP")):
+            for dup, c in Counter(n for t in whole for n in re.findall(pattern, t)).items():
+                if c > 1:
+                    note(kind, os.path.basename(path), dup + " (with its parts)")
+    for lost in sorted(set(texts) - used):
+        note("UNUSED-PART", lost, "no module creates it")
+
+
 def check_handlers(path, text):
     name = os.path.basename(path)
     lines = text.split("\n")
@@ -233,11 +254,12 @@ def main():
         text = open(path, encoding="utf-8", errors="replace").read()
         check_structure(path, text)
         check_imports(path, text)
-        if os.path.dirname(path) == MODULES:
+        if os.path.dirname(path) in (MODULES, PARTS):
             check_settings(path, text)
             check_handlers(path, text)
             check_module_identity(path, text)
 
+    check_parts()
     check_registration()
     check_mixins()
     check_vanilla_trident()

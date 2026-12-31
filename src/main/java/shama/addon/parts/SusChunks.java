@@ -1,4 +1,4 @@
-package shama.addon.modules;
+package shama.addon.parts;
 
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.events.world.ChunkDataEvent;
@@ -26,6 +26,10 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.world.chunk.ChunkSection;
 import net.minecraft.world.chunk.WorldChunk;
 
+import shama.addon.detect.HeldChunks;
+import shama.addon.detect.HoleScan;
+import shama.addon.modules.Performance;
+import shama.addon.util.Part;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -57,6 +61,7 @@ import net.minecraft.block.BuddingAmethystBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.world.ClientWorld;
+import net.minecraft.network.packet.s2c.play.ChunkRenderDistanceCenterS2CPacket;
 import net.minecraft.network.packet.s2c.play.LightUpdateS2CPacket;
 import net.minecraft.util.math.ChunkSectionPos;
 import net.minecraft.util.math.ColorHelper;
@@ -91,17 +96,18 @@ import net.minecraft.world.chunk.light.ChunkLightProvider;
  *
  * A chunk is flagged when ANY enabled category has at least `sensitivity` blocks in it.
  */
-public class SusChunkFinder extends Module {
+public final class SusChunks extends Part {
     public enum TypePreset { All, Growables, Containers, Custom }
 
-    private final SettingGroup sgTypes = settings.createGroup("Types");
+    private final SettingGroup sgTypes = settings.createGroup("Sus chunks");
+    private final Setting<Boolean> mainFinder = sgTypes.add(new BoolSetting.Builder().name("sus-chunks").description("Flag chunks where plants and blocks have piled up far past natural amounts, a sign somebody has been living or AFKing nearby and keeping the area loaded. This switch runs everything in the sus groups; the sus finder and better sus chunk have their own.").defaultValue(true).onChanged(v -> refresh()).build());
     private final Setting<Double> chunkDelay = sgTypes.add(new DoubleSetting.Builder()
-        .name("chunk-delay")
+        .name("sus-chunk-delay")
         .description("Hold each newly arrived chunk this long before scanning it. Flying somewhere new delivers chunks faster than they can be checked, and the queue starts dropping the oldest ones before they are ever looked at. A short delay lets the backlog clear first, so nothing is thrown away unscanned. 0 scans as fast as it can.")
         .defaultValue(0.0).min(0).max(10).sliderRange(0, 3).decimalPlaces(1).build());
 
     private final Setting<Integer> zoneSize = sgTypes.add(new IntSetting.Builder()
-        .name("scan-zone-size")
+        .name("sus-zone-size")
         .description("Group chunks into zones this many across before deciding anything. 1 keeps every chunk separate, which is the most precise. Higher merges neighbours into one find, so a base spread over several chunks reports once instead of lighting up a whole grid. 6 is the widest, which covers a large base without swallowing unrelated ground.")
         .defaultValue(1).min(1).max(6).sliderRange(1, 6).build());
 
@@ -112,7 +118,7 @@ public class SusChunkFinder extends Module {
     }
 
     private final Setting<Boolean> customThresholds = sgTypes.add(new BoolSetting.Builder()
-        .name("custom-thresholds")
+        .name("sus-custom-thresholds")
         .description("Set each threshold by hand instead of letting the sensitivity slider work them out. Leave this off unless you want to fine-tune one particular detection.")
         .defaultValue(false).build());
 
@@ -140,30 +146,29 @@ public class SusChunkFinder extends Module {
         .description("Quick way to pick what counts as suspicious. All = every type below. Growables = only plants that overgrow when a chunk stays loaded. Containers = storage and player-placed blocks. Custom = use the individual tickboxes.")
         .defaultValue(TypePreset.Custom)
         .build());
-    private final SettingGroup sgAmethyst = settings.createGroup("Amethyst");
-    private final SettingGroup sgTrace = settings.createGroup("Player Traces");
+    private final SettingGroup sgAmethyst = settings.createGroup("Sus amethyst");
+    private final SettingGroup sgTrace = settings.createGroup("Sus player traces");
     private final Setting<Boolean> playerWasHere = sgTrace.add(new BoolSetting.Builder()
         .name("active-chunk")
-        .description("Flag chunks somebody else is holding open. A chunk read from disk takes real time to hand over; one already in memory for a player comes back almost instantly, so a run of instant arrivals means someone is keeping it live. Available on its own as active-chunk-detector++, which also compares each chunk against how you left it and gives you far more detail. Your own pearls and teleports, and ground you only just left, are put down to you.")
+        .description("Also mark chunks somebody else is holding open right now, which the server hands over much sooner than the ones it has to read from disk. The same check is in active-chunk-detector++, along with the other signs of a chunk being active at this moment. Your own teleports, and ground you only just left, are put down to you.")
         .defaultValue(false).build());
-    private final Setting<Integer> traceInstantMs = sgTrace.add(new IntSetting.Builder()
-        .name("instant-threshold")
-        .description("A chunk arriving within this many milliseconds of the one before counts as instant.")
-        .defaultValue(3).min(1).max(50).sliderRange(1, 20).visible(playerWasHere::get).build());
+    private final Setting<Integer> traceWithin = sgTrace.add(new IntSetting.Builder()
+        .name("trace-within")
+        .description("A chunk that arrives this many milliseconds after coming into range counts as already open. 0 compares it with the other chunks in its row instead, which suits any server.")
+        .defaultValue(0).min(0).max(1000).sliderRange(0, 300).visible(playerWasHere::get).build());
     private final Setting<Integer> traceRun = sgTrace.add(new IntSetting.Builder()
-        .name("instant-run")
-        .description("How many instant arrivals in a row before the chunk is flagged.")
-        .defaultValue(20).min(4).max(200).sliderRange(8, 60).visible(playerWasHere::get).build());
+        .name("trace-group")
+        .description("How many quick chunks have to sit side by side before they are marked.")
+        .defaultValue(4).min(1).max(32).sliderRange(2, 12).visible(playerWasHere::get).build());
     private final Setting<SettingColor> traceColor = sgTrace.add(new ColorSetting.Builder()
         .name("trace-color").description("Colour used for chunks flagged this way.")
         .defaultValue(new SettingColor(90, 0, 160, 90)).visible(playerWasHere::get).build());
 
     private final java.util.Set<Long> traceChunks = ConcurrentHashMap.newKeySet();
-    private long prevChunkAt;
-    private int traceStreak;
+    private final HeldChunks held = new HeldChunks();
 
-    private final SettingGroup sgIndirect = settings.createGroup("Indirect (packet-based)");
-    private final SettingGroup sgRender = settings.createGroup("Render");
+    private final SettingGroup sgIndirect = settings.createGroup("Sus indirect");
+    private final SettingGroup sgRender = settings.createGroup("Sus render");
     // Category order must match the counts[] indices below.
     // types that occur naturally in the world and thus get the exception tolerance
     private static final java.util.Set<Integer> EXCEPTIONAL = java.util.Set.of(0, 1, 2, 3, 4, 6, 8, 9, 10, 13, 14, 15, 16, 17);
@@ -171,7 +176,7 @@ public class SusChunkFinder extends Module {
     private static final java.util.Set<Integer> COUNT_SUPERSEDED = java.util.Set.of(1, 3);
     private static final String[] NAMES = {"kelp", "vines", "cocoa", "cave vines", "amethyst", "rotated deepslate", "bamboo", "bee nest", "dripstone", "sculk", "sugar cane", "containers", "obsidian", "moss", "azalea", "glow lichen", "spore blossom", "big dripleaf", "glow ink", "egg", "turtle scute", "armadillo scute", "covered holes", "sweet berries", "cactus", "goat horn"};
     private final Setting<Integer> scanRate = sgTypes.add(new IntSetting.Builder()
-        .name("scan-rate")
+        .name("sus-scan-rate")
         .description("How many newly loaded chunks to analyse each tick. Lower this if the game stutters while flying or after an RTP; raise it to find things sooner.")
         .defaultValue(4).min(1).max(64).sliderRange(1, 16).build());
 
@@ -199,7 +204,7 @@ public class SusChunkFinder extends Module {
     private final Setting<Integer> scannerThreshold = sgIndirect.add(new IntSetting.Builder()
         .name("weighted-min-score").description("Combined scanner score to flag a chunk.").defaultValue(6).min(1).max(50).sliderRange(1,20).visible(() -> customThresholds.get() && scannerScore.get()).build());
     private final Setting<Integer> growthLength = sgIndirect.add(new IntSetting.Builder()
-        .name("min-column-height")
+        .name("sus-min-column-height")
         .description("A vine/cave-vine/bamboo/sugar-cane/kelp column grown at least this tall flags the chunk. Runs alongside the per-type counts.")
         .defaultValue(25).min(2).max(320).sliderRange(6, 100).visible(customThresholds::get).build());
     private final Setting<Integer> extremeLength = sgIndirect.add(new IntSetting.Builder()
@@ -294,7 +299,7 @@ public class SusChunkFinder extends Module {
     private long lastChunkData;
 
     private final Setting<Integer> sensitivity = sgTypes.add(new IntSetting.Builder()
-        .name("sensitivity")
+        .name("sus-sensitivity")
         .description("How many separate detections a place needs before it gets flagged, out of 20. 1 means a single hit is enough — noisy but misses nothing. 10 means it wants ten before it says anything. This is the only number most people need to touch.")
         .defaultValue(6).range(1, 20).sliderRange(1, 20)
         .build());
@@ -317,20 +322,20 @@ public class SusChunkFinder extends Module {
         .defaultValue(12).min(1).max(100).sliderRange(4, 40).visible(geodeScan::get).build());
 
     private final Setting<Integer> chunkRange = sgTypes.add(new IntSetting.Builder()
-        .name("range")
+        .name("sus-range")
         .description("How far out to look for and show flagged chunks, measured in chunks around you. 0 = only the chunk you stand in, 8 = a 17x17 chunk area. Bigger = see more but heavier.")
         .defaultValue(8).min(0).max(32).sliderRange(0, 16).build());
 
     private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
-        .name("shape-mode").description("How the boxes are drawn: outline only, filled sides only, or both.").defaultValue(ShapeMode.Both).build());
+        .name("sus-shape-mode").description("How the boxes are drawn: outline only, filled sides only, or both.").defaultValue(ShapeMode.Both).build());
 
     private final Setting<SettingColor> sideColor = sgRender.add(new ColorSetting.Builder()
-        .name("fill-color").description("The colour of the filled/shaded part of the box.").defaultValue(new SettingColor(255, 200, 0, 40)).build());
+        .name("sus-fill-color").description("The colour of the filled/shaded part of the box.").defaultValue(new SettingColor(255, 200, 0, 40)).build());
 
     private final Setting<Boolean> tracers = sgRender.add(new BoolSetting.Builder()
-        .name("tracers").description("Draw a line from you to each flagged chunk.").defaultValue(false).build());
+        .name("sus-chunk-tracers").description("Draw a line from you to each flagged chunk.").defaultValue(false).build());
     private final Setting<Boolean> chatAlert = sgTypes.add(new BoolSetting.Builder()
-        .name("chat").description("Print a chat message when a new chunk is flagged.").defaultValue(false).build());
+        .name("sus-chat").description("Print a chat message when a new chunk is flagged.").defaultValue(false).build());
     private final Setting<SettingColor> amethystColor = sgRender.add(new ColorSetting.Builder()
         .name("amethyst-color").description("Colour used for chunks flagged because of amethyst, so a geode being farmed stands out from the other finds.")
         .defaultValue(new SettingColor(190, 120, 255, 90)).build());
@@ -339,7 +344,7 @@ public class SusChunkFinder extends Module {
     private final Setting<SettingColor> lockedColor = sgRender.add(new ColorSetting.Builder()
         .name("locked-color").description("Colour for chunks locked as confirmed bases.").defaultValue(new SettingColor(255, 0, 255, 200)).visible(baseLock::get).build());
     private final Setting<SettingColor> lineColor = sgRender.add(new ColorSetting.Builder()
-        .name("line-color").description("The colour of the box outline.").defaultValue(new SettingColor(255, 200, 0, 220)).build());
+        .name("sus-line-color").description("The colour of the box outline.").defaultValue(new SettingColor(255, 200, 0, 220)).build());
 
     // chunkLong -> per-category counts.
     private final Map<Long, int[]> counts = new ConcurrentHashMap<>();
@@ -360,9 +365,9 @@ public class SusChunkFinder extends Module {
     private record Queued(WorldChunk chunk, long arrived) {}
     private final java.util.ArrayDeque<Queued> pending = new java.util.ArrayDeque<>();
 
-    public SusChunkFinder() {
-        super(shama.addon.ShamaAddon.HUNT, "sus-chunk-finder++", "Finds chunks where plants and blocks have overgrown far past natural amounts — a sign someone has been living or AFKing nearby keeping the area loaded. Not a farm finder.");
-    }
+    public SusChunks(Module module) { super(module); }
+
+    @Override protected boolean wanted() { return mainFinder.get() || susFinder.get() || betterSusChunk.get(); }
 
     // ------------------------------------------------------------------ sus finder and better sus chunk
 
@@ -377,8 +382,7 @@ public class SusChunkFinder extends Module {
     }
 
     private final SettingGroup sgOs = settings.createGroup("Sus finder");
-    private final Setting<Boolean> mainFinder = sgOs.add(new BoolSetting.Builder().name("main-finder").description("Run the main finder, everything in the groups above. Untick it to run only the sus finder and better sus chunk below.").defaultValue(true).build());
-    private final Setting<Boolean> susFinder = sgOs.add(new BoolSetting.Builder().name("sus-finder").description("Also run the sus finder: it flags chunks where kelp, vines, bamboo, cocoa, bee nests or amethyst have grown, reading the server's light data to tell grown geodes from fresh ones, and can mark mined-out geode clusters. Runs alongside the main finder.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.susEngine.onEnable(); else this.susEngine.onDisable(); } }).build());
+    private final Setting<Boolean> susFinder = sgOs.add(new BoolSetting.Builder().name("sus-finder").description("Also run the sus finder: it flags chunks where kelp, vines, bamboo, cocoa, bee nests or amethyst have grown, reading the server's light data to tell grown geodes from fresh ones, and can mark mined-out geode clusters. Runs alongside the main finder.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.susEngine.onEnable(); else this.susEngine.onDisable(); } refresh(); }).build());
     private final Setting<OsMethod> osMethod = sgOs.add(new EnumSetting.Builder<OsMethod>().name("sus-method").description("Classic uses the growth signs below; Glow scan reads amethyst and the server's light data only.").defaultValue(OsMethod.Classic).visible(susFinder::get).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
     private final Setting<Integer> osSpreadRadius = sgOs.add(new IntSetting.Builder().name("sus-spread-radius").description("Simulation distance of the server, in chunks: how far from you plants keep growing. Chunks further out than this can only have grown while a player was near them.").defaultValue(5).range(2, 16).sliderRange(2, 16).visible(susFinder::get).build());
     private final Setting<Integer> osSensitivity = sgOs.add(new IntSetting.Builder().name("sus-packet-sensitivity").description("How many signs a chunk needs before it is flagged.").defaultValue(6).range(1, 20).sliderRange(1, 20).visible(susFinder::get).onChanged(v -> this.susEngine.visibleDirty = true).build());
@@ -394,7 +398,7 @@ public class SusChunkFinder extends Module {
     private final Setting<Boolean> osGrowthBeeNests = sgOs.add(new BoolSetting.Builder().name("sus-growth-bee-nests").description("Count bee nests full of honey. Classic method only.").defaultValue(true).visible(() -> susFinder.get() && osMethod.get() == OsMethod.Classic).onChanged(v -> { if (isActive() && susFinder.get()) this.susEngine.rescan(); }).build());
 
     private final SettingGroup sgBs = settings.createGroup("Better sus chunk");
-    private final Setting<Boolean> betterSusChunk = sgBs.add(new BoolSetting.Builder().name("better-sus-chunk").description("Also run better sus chunk: it works the other way round, marking the chunks where growth is not overdue, so someone has been near them recently. Runs alongside the main finder.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.betterSus.onEnable(); else this.betterSus.onDisable(); } }).build());
+    private final Setting<Boolean> betterSusChunk = sgBs.add(new BoolSetting.Builder().name("better-sus-chunk").description("Also run better sus chunk: it works the other way round, marking the chunks where growth is not overdue, so someone has been near them recently. Runs alongside the main finder.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.betterSus.onEnable(); else this.betterSus.onDisable(); } refresh(); }).build());
     private final Setting<Integer> bsSimDistance = sgBs.add(new IntSetting.Builder().name("better-sim-distance").description("Simulation distance of the server, in chunks.").defaultValue(4).range(2, 16).sliderRange(2, 16).visible(betterSusChunk::get).onChanged(v -> this.betterSus.dirty = true).build());
     private final Setting<SettingColor> bsChunkColor = sgBs.add(new ColorSetting.Builder().name("better-chunk-color").description("Colour of marked chunks.").defaultValue(new SettingColor(255, 0, 0, 255)).visible(betterSusChunk::get).build());
     private final Setting<Integer> bsSensitivity = sgBs.add(new IntSetting.Builder().name("better-min-flag").description("How much evidence a chunk needs before it is marked.").defaultValue(40).range(1, 500).sliderRange(1, 500).visible(betterSusChunk::get).build());
@@ -453,7 +457,7 @@ public class SusChunkFinder extends Module {
     }
 
     @Override
-    public void onActivate() {
+    protected void onActivate() {
         if (susFinder.get()) susEngine.onEnable();
         if (betterSusChunk.get()) betterSus.onEnable();
         finderInbox.clear();
@@ -462,7 +466,7 @@ public class SusChunkFinder extends Module {
     }
 
     @Override
-    public void onDeactivate() {
+    protected void onDeactivate() {
         if (susFinder.get()) susEngine.onDisable();
         if (betterSusChunk.get()) betterSus.onDisable();
         finderInbox.clear();
@@ -474,16 +478,6 @@ public class SusChunkFinder extends Module {
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
         if (!mainFinder.get()) return;
-        if (playerWasHere.get() && event.chunk() instanceof WorldChunk wc) {
-            long now = System.currentTimeMillis();
-            var self = shama.addon.util.SelfActivity.INSTANCE;
-            if (self.teleportedWithin(6000)) { traceStreak = 0; prevChunkAt = now; }
-            else if (self.leftRecently(wc.getPos().toLong(), 10 * 60_000L)) prevChunkAt = now;
-            else if (prevChunkAt > 0 && now - prevChunkAt <= traceInstantMs.get()) {
-                if (++traceStreak >= traceRun.get()) traceChunks.add(wc.getPos().toLong());
-            } else traceStreak = 0;
-            prevChunkAt = now;
-        }
         if (!(event.chunk() instanceof WorldChunk chunk)) return;
         long key = zoneKey(chunk.getPos().x, chunk.getPos().z);
         if (!scanned.add(key)) return;                 // once per chunk
@@ -523,28 +517,9 @@ public class SusChunkFinder extends Module {
      * exactly; this is the cheaper chunk-level version, and both can run together.
      */
     private int countCoveredHoles(WorldChunk chunk) {
-        int found = 0;
-        int bx = chunk.getPos().getStartX(), bz = chunk.getPos().getStartZ();
-        int bottom = chunk.getBottomY() + 1, top = chunk.getTopYInclusive() - 1;
         // depth follows sensitivity, same rule hole-finder++ uses
         double t = (Math.max(1, Math.min(20, sensitivity.get())) - 1) / 19.0;
-        int depth = (int) Math.round(5 + t * 15);
-        BlockPos.Mutable m = new BlockPos.Mutable();
-
-        for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++)
-            for (int y = bottom; y <= top; y++) {
-                String p = shama.addon.util.BlockPaths.of(chunk.getBlockState(m.set(bx + x, y, bz + z)).getBlock());
-                boolean fill = p.equals("cobblestone") || p.equals("mossy_cobblestone") || p.equals("cobbled_deepslate")
-                    || p.equals("obsidian") || p.equals("crying_obsidian")
-                    || p.equals("dirt") || p.equals("coarse_dirt") || p.equals("rooted_dirt") || p.equals("grass_block");
-                if (!fill) continue;
-                boolean deepEnough = true;
-                for (int d = 1; d <= depth; d++) {
-                    if (y - d < bottom || !chunk.getBlockState(m.set(bx + x, y - d, bz + z)).isAir()) { deepEnough = false; break; }
-                }
-                if (deepEnough) found++;
-            }
-        return found;
+        return HoleScan.scan(mc.world, chunk, (int) Math.round(5 + t * 15), 3, 50, true, true).caps().size();
     }
 
     private void analyze(WorldChunk chunk) {
@@ -671,6 +646,14 @@ public class SusChunkFinder extends Module {
     private int itemScanTick;
 
     @EventHandler
+    private void onHeldPacket(PacketEvent.Receive event) {
+        if (!mainFinder.get() || !playerWasHere.get()) return;
+        long now = System.currentTimeMillis();
+        if (event.packet instanceof ChunkRenderDistanceCenterS2CPacket p) held.centre(p.getChunkX(), p.getChunkZ(), mc.options.getClampedViewDistance(), now);
+        else if (event.packet instanceof ChunkDataS2CPacket p) held.arrived(p.getChunkX(), p.getChunkZ(), now);
+    }
+
+    @EventHandler
     private void onPacket(PacketEvent.Receive event) {
         if (!mainFinder.get()) return;
         if (!packetAmethyst.get() || mc.world == null) return;
@@ -687,6 +670,11 @@ public class SusChunkFinder extends Module {
         if (!mainFinder.get()) return;
         if (mc.world == null) return;
         if (itemScanTick++ % 10 != 0) return;   // only sweep dropped items ~2x/sec, not every tick
+        if (playerWasHere.get()) {
+            var self = shama.addon.util.SelfActivity.INSTANCE;
+            for (long k : held.judge(System.currentTimeMillis(), traceWithin.get(), traceRun.get()))
+                if (!self.teleportedWithin(6000) && !self.leftRecently(k, 10 * 60_000L)) traceChunks.add(k);
+        }
         if (mc.player != null) {                 // prune flagged data outside the chunk range
             int pcx = mc.player.getChunkPos().x, pcz = mc.player.getChunkPos().z, r = chunkRange.get() + 2;
             counts.keySet().removeIf(k -> Math.abs(new ChunkPos(k).x - pcx) > r || Math.abs(new ChunkPos(k).z - pcz) > r);
@@ -951,7 +939,7 @@ public class SusChunkFinder extends Module {
             if (!flag && baseLock.get() && baseChunks.contains(e.getKey())) flag = true;   // locked bases stay shown
             if (flag && announced.add(e.getKey()) && chatAlert.get()) {   // always mark seen; only print if enabled
                 ChunkPos acp = new ChunkPos(e.getKey());
-                shama.addon.util.Chat.info("[SusChunkFinder] suspicious chunk at %d, %d%s", acp.x, acp.z, trigger >= 0 ? " (" + NAMES[trigger] + ")" : "");
+                shama.addon.util.Chat.info("[ChunkFinder] suspicious chunk at %d, %d%s", acp.x, acp.z, trigger >= 0 ? " (" + NAMES[trigger] + ")" : "");
             }
             if (!flag) continue;
 
@@ -979,8 +967,8 @@ public class SusChunkFinder extends Module {
         }
     }
 
-    @Override
-    public String getInfoString() {
+    /** Shown next to the module name. */
+    public String info() {
         int sens = sensitivity.get(), n = 0;
         for (Map.Entry<Long, int[]> e : counts.entrySet()) {
             int[] c = e.getValue();

@@ -2,7 +2,7 @@ package shama.addon.modules;
 
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
-import meteordevelopment.meteorclient.events.world.ChunkDataEvent;
+import meteordevelopment.meteorclient.events.world.BlockUpdateEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
@@ -10,109 +10,105 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.network.packet.s2c.play.ChunkDataS2CPacket;
+import net.minecraft.network.packet.s2c.play.ChunkRenderDistanceCenterS2CPacket;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.chunk.WorldChunk;
+import shama.addon.detect.HeldChunks;
+import shama.addon.util.Reveals;
+import shama.addon.util.SelfActivity;
 
+import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Active Chunk Detector — finds ground somebody else has been keeping alive.
+ * Active Chunk Detector: ground somebody else is keeping alive at this moment.
  *
- * A chunk the server has to read from disk or generate takes real time to hand over. One that is
- * already sitting in memory — because a player, a chunk loader or a farm is holding it open — comes
- * back almost instantly. A long run of instant arrivals is therefore a fingerprint of somebody
- * else's presence, and it shows up even when there is nothing to see and nobody in range.
+ * The server only runs a chunk while a player, or something standing in for one, is close enough to it, and it tells
+ * you how far that reaches around you. So anything still happening further out than your own reach, blocks changing or
+ * mobs walking, is being run by somebody else right now. A chunk that was already open before you came near it says the
+ * same thing. Every mark wears off once the signs stop.
  *
- * Alongside it: whether a chunk comes back different from how you left it, in the parts that only
- * change while a player is near it; whether its plants are grown past what they reach on their own;
- * and whether its blocks change while nobody visible is nearby. Everything you cause yourself —
- * pearls, teleports, ground you only just left — is put down to you and never flagged.
+ * Signs that somebody was there earlier, such as overgrown plants or a chunk that changed while you were away, belong
+ * to chunk-finder++.
  */
 public class ActiveChunkDetector extends Module {
     private final SettingGroup sg = settings.getDefaultGroup();
 
     private final Setting<Integer> chunkRange = sg.add(new IntSetting.Builder()
-        .name("chunk-range").description("How far out to keep showing traces, in chunks.")
+        .name("chunk-range").description("How far out to show active chunks, in chunks.")
         .defaultValue(16).min(1).max(64).sliderRange(4, 32).build());
-
+    private final Setting<Integer> activeFor = sg.add(new IntSetting.Builder()
+        .name("active-for")
+        .description("How long a chunk stays marked after the last sign of life, in seconds. It drops off after that, so what you see is what is active now.")
+        .defaultValue(45).min(5).max(600).sliderRange(10, 180).build());
+    private final Setting<Integer> ownRange = sg.add(new IntSetting.Builder()
+        .name("own-range")
+        .description("Ignore chunks this close to you, because you are what is keeping those alive. 0 uses the distance the server says it runs the world around you, which is the right answer on nearly every server.")
+        .defaultValue(0).min(0).max(48).sliderRange(0, 24).build());
     private final Setting<Boolean> chat = sg.add(new BoolSetting.Builder()
-        .name("chat").description("Print a message the first time each area is picked up.").defaultValue(true).build());
+        .name("chat-alerts")
+        .description("Say in chat when new active chunks turn up. One line at most every fifteen seconds, however many there are.")
+        .defaultValue(false).build());
 
     // ---------------------------------------------------------------- methods
     private final SettingGroup sgMethods = settings.createGroup("Methods");
 
-    private final Setting<Boolean> instantArrival = sgMethods.add(new BoolSetting.Builder()
-        .name("held-in-memory")
-        .description("Flag chunks the server hands back too fast to have come off disk. Reading a chunk from storage takes real time; one already sitting in memory does not, and it is only in memory because something is keeping it there.")
-        .defaultValue(true).build());
-    private final Setting<Integer> instantMs = sgMethods.add(new IntSetting.Builder()
-        .name("instant-threshold")
-        .description("A chunk arriving within this many milliseconds of the one before counts as instant. Lower is stricter.")
-        .defaultValue(3).min(1).max(50).sliderRange(1, 20).visible(instantArrival::get).build());
-    private final Setting<Integer> instantRun = sgMethods.add(new IntSetting.Builder()
-        .name("instant-run")
-        .description("How many instant arrivals in a row before it counts. A couple happen naturally; a long run does not.")
-        .defaultValue(20).min(4).max(200).sliderRange(8, 60).visible(instantArrival::get).build());
-
-    private final Setting<Boolean> adaptive = sgMethods.add(new BoolSetting.Builder()
-        .name("adaptive-timing")
-        .description("Work out what a normal arrival gap looks like on this server rather than using a fixed number. Servers that tick regions on separate threads — Folia and its forks — deliver chunks in bursts that a fixed threshold either misses entirely or fires on constantly. Learning the baseline first fixes both.")
-        .defaultValue(true).visible(instantArrival::get).build());
-
-    private final Setting<Boolean> tickEvidence = sgMethods.add(new BoolSetting.Builder()
-        .name("has-grown")
-        .description("Flag chunks holding crops, saplings or plants grown past the stage they reach on their own. Growth only happens while a chunk is being ticked, so advanced growth is proof the ground was held open — and because it is written into the block itself, it survives relogs, works at any distance and does not care how the server threads its regions. This is the one that cannot be fooled.")
-        .defaultValue(true).build());
-    private final Setting<Integer> grownMin = sgMethods.add(new IntSetting.Builder()
-        .name("min-grown")
-        .description("How many well-grown plants a chunk needs before it counts. A couple grow naturally near spawn chunks; a field of them does not.")
-        .defaultValue(12).min(2).max(200).sliderRange(4, 60).visible(tickEvidence::get).build());
-
-    private final Setting<Integer> myRange = sgMethods.add(new IntSetting.Builder()
-        .name("ignore-my-range")
-        .description("Ignore chunks this close to you, in chunks. Your own presence is what keeps nearby ground loaded and ticking, so anything inside your render distance would flag on you rather than on anybody else. Set it to roughly your render distance.")
-        .defaultValue(12).min(0).max(48).sliderRange(4, 24).build());
-
-    private final Setting<Boolean> stateCompare = sgMethods.add(new BoolSetting.Builder()
-        .name("state-change")
-        .description("Remember each chunk exactly as it was when it left your view, and compare it with how it comes back. Crops, saplings, leaves, grass, vines and the like only change while a player is close enough for the ground to be ticked, so if those have moved while you were away, somebody was there. On servers that hide the ground below a height by filling it in when you are alone, the same comparison catches the moment real ground starts being sent instead — which only happens because someone else is down there.")
-        .defaultValue(true).build());
-    private final Setting<Integer> minGapSeconds = sgMethods.add(new IntSetting.Builder()
-        .name("min-gap")
-        .description("How long you must have been away before a comparison counts, in seconds. Too short and you catch normal ticking from your own presence.")
-        .defaultValue(60).min(5).max(3600).sliderRange(15, 600).visible(stateCompare::get).build());
-    private final Setting<Integer> minDrift = sgMethods.add(new IntSetting.Builder()
-        .name("min-change")
-        .description("How many growing blocks, or contents, have to have changed before it counts. A plant at the very edge can still be ticked for a moment after you leave; a handful more than that means somebody else.")
-        .defaultValue(3).min(1).max(100).sliderRange(1, 20).visible(stateCompare::get).build());
-    private final Setting<Integer> hiddenBelow = sgMethods.add(new IntSetting.Builder()
-        .name("hidden-below-y")
-        .description("The height below which a server may be hiding the ground by filling it in solid. A section below this that comes back solid with one or two kinds of block is treated as filled in; one that comes back with real caves and ores is real. A chunk switching from one to the other is the tell.")
-        .defaultValue(0).min(-64).max(320).sliderRange(-64, 64).visible(stateCompare::get).build());
-
-    private final Setting<Boolean> contentsCompare = sgMethods.add(new BoolSetting.Builder()
-        .name("contents-change")
-        .description("Also compare how many containers, entities and other contents a chunk holds against the last time you were there. If things were added or taken away while you were gone, somebody was there. Uses min-gap and min-change above.")
-        .defaultValue(true).visible(stateCompare::get).build());
-
-    private final Setting<Boolean> inhabited = sgMethods.add(new BoolSetting.Builder()
-        .name("total-time-here")
-        .description("Flag chunks the game says players have spent a long time in. It is recorded per chunk and survives after they leave, so it points at where somebody actually lives rather than where they walked. Works in singleplayer and worlds you host; other servers never send this clock, so there it stays quiet.")
-        .defaultValue(true).build());
-    private final Setting<Integer> inhabitedMinutes = sgMethods.add(new IntSetting.Builder()
-        .name("minutes-spent")
-        .description("How many minutes of recorded presence a chunk needs.")
-        .defaultValue(120).min(1).max(6000).sliderRange(10, 600).visible(inhabited::get).build());
-
     private final Setting<Boolean> quietChanges = sgMethods.add(new BoolSetting.Builder()
         .name("changes-unattended")
-        .description("Flag chunks whose blocks change while no player is visible to you. Something is running there — a farm ticking, or somebody out of render distance.")
+        .description("Mark chunks beyond your own reach whose blocks keep changing with nobody in sight: a farm running, or somebody out of view. Hidden ground being swapped for real blocks does not count, and neither do water, lava and plants.")
         .defaultValue(true).build());
     private final Setting<Integer> quietMin = sgMethods.add(new IntSetting.Builder()
         .name("min-changes")
-        .description("How many changes with nobody visible before it counts.")
-        .defaultValue(20).min(2).max(500).sliderRange(5, 100).visible(quietChanges::get).build());
+        .description("How many changes it takes, within the active-for time.")
+        .defaultValue(5).min(1).max(500).sliderRange(1, 60).visible(quietChanges::get).build());
+
+    private final Setting<Boolean> movement = sgMethods.add(new BoolSetting.Builder()
+        .name("mobs-moving")
+        .description("Mark chunks beyond your own reach where mobs or players are walking about. Out there everything stands frozen unless somebody else is close enough to keep it running.")
+        .defaultValue(true).build());
+
+    private final Setting<Boolean> instantArrival = sgMethods.add(new BoolSetting.Builder()
+        .name("held-in-memory")
+        .description("Mark chunks the server already had open when you came near them. Every step you take brings in a row of new chunks at once: the ones somebody is holding open come straight away, the rest have to be read from disk first. A quick group next to slow ones is marked. If the whole row arrives together there is nothing to compare, so nothing is.")
+        .defaultValue(true).build());
+    private final Setting<Boolean> adaptive = sgMethods.add(new BoolSetting.Builder()
+        .name("adaptive-timing")
+        .description("Compare each chunk with the others in its own row instead of using a fixed time, so it works on quick and slow servers alike.")
+        .defaultValue(true).visible(instantArrival::get).build());
+    private final Setting<Integer> instantWithin = sgMethods.add(new IntSetting.Builder()
+        .name("instant-within")
+        .description("With adaptive timing off: a chunk that arrives this many milliseconds after coming into range counts as already open.")
+        .defaultValue(75).min(1).max(1000).sliderRange(10, 300).visible(() -> instantArrival.get() && !adaptive.get()).build());
+    private final Setting<Integer> heldMin = sgMethods.add(new IntSetting.Builder()
+        .name("held-group")
+        .description("How many quick chunks have to sit side by side. A player holds a whole patch of ground open, so one or two on their own mean nothing.")
+        .defaultValue(4).min(1).max(32).sliderRange(2, 12).visible(instantArrival::get).build());
+
+    // ---------------------------------------------------------------- regions
+    private final SettingGroup sgRegions = settings.createGroup("Loaded regions");
+
+    private final Setting<Boolean> regionsOn = sgRegions.add(new BoolSetting.Builder()
+        .name("loaded-regions")
+        .description("Box whole 512x512 regions that somebody else is keeping busy: chunk loaders, big bases and other places the server is working hard. Only chunks marked active above count, never the ones that are loaded because of you.")
+        .defaultValue(true).build());
+    private final Setting<Integer> regionMin = sgRegions.add(new IntSetting.Builder()
+        .name("min-active-chunks")
+        .description("How many active chunks a region needs. They are remembered for five minutes, so flying over a region adds up.")
+        .defaultValue(6).min(1).max(1024).sliderRange(2, 64).visible(regionsOn::get).build());
+    private final Setting<Double> regionY = sgRegions.add(new DoubleSetting.Builder()
+        .name("region-box-y").description("Height to draw the region boxes at.")
+        .defaultValue(64).min(-64).max(320).sliderRange(-64, 320).visible(regionsOn::get).build());
+    private final Setting<Double> regionDistance = sgRegions.add(new DoubleSetting.Builder()
+        .name("render-distance").description("How far away regions are still drawn, in blocks.")
+        .defaultValue(2048).min(64).sliderRange(256, 4096).visible(regionsOn::get).build());
+    private final Setting<SettingColor> regionColor = sgRegions.add(new ColorSetting.Builder()
+        .name("line-color").description("Colour of the region boxes.")
+        .defaultValue(new SettingColor(0, 255, 0, 200)).visible(regionsOn::get).build());
 
     // ---------------------------------------------------------------- render
     private final SettingGroup sgRender = settings.createGroup("Render");
@@ -121,343 +117,178 @@ public class ActiveChunkDetector extends Module {
         .name("box-y").description("Height to draw the boxes at. Sea level by default so they sit where you can see them.")
         .defaultValue(63).min(-64).max(320).sliderRange(-64, 200).build());
     private final Setting<SettingColor> traceColor = sgRender.add(new ColorSetting.Builder()
-        .name("color").description("Colour of the trace boxes.")
+        .name("color").description("Colour of the boxes.")
         .defaultValue(new SettingColor(90, 0, 160, 90)).build());
     private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
         .name("shape-mode").description("Outline only, filled sides only, or both.")
         .defaultValue(ShapeMode.Both).build());
     private final Setting<Boolean> tracers = sgRender.add(new BoolSetting.Builder()
-        .name("tracers").description("Draw a line from you to each trace.").defaultValue(false).build());
+        .name("tracers").description("Draw a line from you to each active chunk.").defaultValue(false).build());
 
-    private final Map<Long, String> traces = new ConcurrentHashMap<>();
-    private final Map<Long, Integer> quietCount = new ConcurrentHashMap<>();
-    private final java.util.Set<Long> announced = ConcurrentHashMap.newKeySet();
-    private long prevChunkAt;
-    private int streak;
-    /** Recent gaps between chunk arrivals, used to learn what this server considers normal. */
-    private final java.util.ArrayDeque<Long> gaps = new java.util.ArrayDeque<>();
+    /** How long an area still counts as yours after you leave it, while the server winds it down. */
+    private static final long LINGER = 15_000;
+    private static final long REGION_MEMORY = 5 * 60_000;
+    private static final long CHAT_GAP = 15_000;
+    /** The world keeps running slightly past the edge of your reach. */
+    private static final int EDGE = 2;
 
-    /** The gap below which an arrival counts as instant on this particular server. */
-    private long instantCutoff() {
-        if (!adaptive.get() || gaps.size() < 40) return instantMs.get();
-        java.util.List<Long> sorted = new java.util.ArrayList<>(gaps);
-        java.util.Collections.sort(sorted);
-        long median = sorted.get(sorted.size() / 2);
-        // a quarter of normal is comfortably "already in memory" on any server, threaded or not
-        return Math.max(1, Math.min(median / 4, instantMs.get() * 4L));
-    }
+    private final Map<Long, Long> live = new HashMap<>();              // chunk -> last sign of life
+    private final Map<Long, long[]> changes = new HashMap<>();           // chunk -> {window start, changes}
+    private final Map<Integer, double[]> lastSpot = new HashMap<>();     // entity -> {x, z}
+    private final Map<Long, Map<Long, Long>> regions = new HashMap<>();  // region -> chunk -> last sign of life
+    private final java.util.Set<Long> announced = new java.util.HashSet<>();
+    private final ArrayDeque<long[]> myPath = new ArrayDeque<>();        // {time, chunk x, chunk z}
+    private final HeldChunks held = new HeldChunks();
+    private Object seenWorld;
+    private int ticks, unsaid;
+    private long lastSaid, newest;
+    private String newestWhy = "";
 
     public ActiveChunkDetector() {
         super(shama.addon.ShamaAddon.HUNT, "active-chunk-detector++",
-            "Tells a chunk somebody is holding open from one nobody has touched, by reading the parts of its state that only move while a player is near it.");
+            "Marks chunks somebody else is keeping alive right now, and the regions they are busy in. Marks wear off when the activity stops.");
     }
 
     @Override
-    public void onActivate() { traces.clear(); quietCount.clear(); announced.clear(); prevChunkAt = 0; streak = 0; gaps.clear(); leftStates.clear(); contents.clear(); }
+    public void onActivate() { reset(); }
 
     @Override
-    public void onDeactivate() {
-        traces.clear(); quietCount.clear(); announced.clear(); leftStates.clear(); contents.clear();
-        if (worker != null) { worker.shutdownNow(); worker = null; }
+    public void onDeactivate() { reset(); }
+
+    private void reset() {
+        live.clear(); changes.clear(); lastSpot.clear(); regions.clear(); announced.clear(); myPath.clear(); held.clear();
+        ticks = 0; unsaid = 0; lastSaid = 0;
     }
 
-    /** True when this chunk is close enough that YOU are the reason it is live. */
-    private boolean minesNotTheirs(long key) {
-        if (mc.player == null || myRange.get() <= 0) return false;
-        ChunkPos cp = new ChunkPos(key);
-        int pcx = mc.player.getChunkPos().x, pcz = mc.player.getChunkPos().z;
-        return Math.abs(cp.x - pcx) <= myRange.get() && Math.abs(cp.z - pcz) <= myRange.get();
+    /** True when you are the reason this chunk is running, or were a moment ago. */
+    private boolean mine(int cx, int cz) {
+        int r = ownRange.get() > 0 ? ownRange.get() : mc.world.getSimulationDistance() + EDGE;
+        for (long[] p : myPath) if (Math.max(Math.abs(cx - p[1]), Math.abs(cz - p[2])) <= r) return true;
+        return false;
+    }
+
+    /** Nothing can be told apart while the world is still settling around you after a jump. */
+    private boolean unsettled() {
+        return myPath.isEmpty() || SelfActivity.INSTANCE.teleportedWithin(LINGER);
     }
 
     private void mark(long key, String why) {
-        if (minesNotTheirs(key)) return;        // you are what is keeping this one alive
-        traces.put(key, why);
-        if (chat.get() && announced.add(key)) {
-            ChunkPos cp = new ChunkPos(key);
-            shama.addon.util.Chat.info("[ActiveChunk] %d, %d — %s", cp.getStartX() + 8, cp.getStartZ() + 8, why);
-        }
-    }
-
-    private java.util.concurrent.ExecutorService worker;
-
-    private java.util.concurrent.ExecutorService worker() {
-        if (worker == null || worker.isShutdown()) {
-            worker = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "shama-activechunk");
-                t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY);
-                return t;
-            });
-        }
-        return worker;
-    }
-
-    private void offThread(Runnable r) {
-        try { worker().submit(() -> { try { r.run(); } catch (Throwable ignored) {} }); }
-        catch (java.util.concurrent.RejectedExecutionException ignored) {}
-    }
-
-    @EventHandler
-    private void onChunkData(ChunkDataEvent event) {
-        if (!(event.chunk() instanceof WorldChunk chunk)) return;
-        long key = chunk.getPos().toLong();
         long now = System.currentTimeMillis();
-        var self = shama.addon.util.SelfActivity.INSTANCE;
-
-        // instant arrivals: the server already had this open for somebody. Not after a pearl or a
-        // teleport of yours, when everything streams back at once, and not ground you only just
-        // left — the server is still holding that because of you.
-        if (instantArrival.get()) {
-            if (self.teleportedWithin(6000)) streak = 0;
-            else if (!self.leftRecently(key, 10 * 60_000L)) {
-                if (prevChunkAt > 0) {
-                    gaps.addLast(now - prevChunkAt);
-                    while (gaps.size() > 200) gaps.pollFirst();
-                }
-                if (prevChunkAt > 0 && now - prevChunkAt <= instantCutoff()) {
-                    if (++streak >= instantRun.get()) mark(key, "came back instantly, already loaded");
-                } else streak = 0;
-            }
-        }
-        prevChunkAt = now;
-
-        // recorded presence
-        if (inhabited.get()) {
-            shama.addon.util.InhabitedClock.read(chunk.getPos(), ticks -> {
-                long minutes = ticks / 20 / 60;
-                if (isActive() && minutes >= inhabitedMinutes.get()) mark(key, minutes + " minutes spent here");
-            });
-        }
-
-        if (stateCompare.get() && contentsCompare.get()) compareContents(key, chunk, now);
-
-        // the reading itself happens on a worker thread; these walk the sections of the chunk
-        boolean compare = stateCompare.get(), growth = tickEvidence.get();
-        if (!compare && !growth) return;
-        final int grownNeeded = grownMin.get();
-        offThread(() -> {
-            if (compare) {
-                State nowState = readState(chunk);
-                State old = leftStates.remove(key);
-                if (old != null) compareStates(key, old, nowState);
-            }
-            if (growth) {
-                int grown = countGrown(chunk, grownNeeded);
-                if (grown >= grownNeeded) mark(key, grown + " plants grown past what happens on their own");
-            }
-        });
+        live.put(key, now);
+        int cx = ChunkPos.getPackedX(key), cz = ChunkPos.getPackedZ(key);
+        regions.computeIfAbsent(ChunkPos.toLong(cx >> 5, cz >> 5), k -> new HashMap<>()).put(key, now);
+        if (announced.add(key)) { unsaid++; newest = key; newestWhy = why; }
     }
 
-    /** A chunk leaving your view: remember exactly how it was, to compare when it comes back. */
-    @EventHandler
-    private void onUnload(PacketEvent.Receive event) {
-        if (!stateCompare.get() || mc.world == null) return;
-        if (!(event.packet instanceof net.minecraft.network.packet.s2c.play.UnloadChunkS2CPacket p)) return;
-        ChunkPos cp = p.comp_1726();
-        var ch = mc.world.getChunk(cp.x, cp.z, net.minecraft.world.chunk.ChunkStatus.FULL, false);
-        if (!(ch instanceof WorldChunk wc)) return;
-        long key = cp.toLong();
-        // counted on the game thread, before the chunk is dropped and its contents are cleared
-        if (contentsCompare.get()) mc.execute(() -> {
-            Contents seen = contents.get(key);
-            if (seen != null) contents.put(key, new Contents(seen.arrived(), countContents(wc), System.currentTimeMillis()));
-        });
-        // the chunk object stops changing once it is dropped, so reading it a moment later is exact
-        offThread(() -> {
-            if (leftStates.size() > 20000) leftStates.clear();
-            leftStates.put(key, readState(wc));
-        });
-    }
-
-    /** How many block entities and entities a chunk held when it arrived and when you left it; leftAt is 0 while it is loaded. */
-    private record Contents(int arrived, int left, long leftAt) {}
-    private final Map<Long, Contents> contents = new ConcurrentHashMap<>();
-    private net.minecraft.registry.RegistryKey<net.minecraft.world.World> contentsDimension;
-
-    private int countContents(WorldChunk chunk) {
-        int n = chunk.getBlockEntities().size();
-        if (mc.world == null) return n;
-        ChunkPos cp = chunk.getPos();
-        for (var e : mc.world.getEntities()) {
-            if (e != mc.player && e.getBlockX() >> 4 == cp.x && e.getBlockZ() >> 4 == cp.z) n++;
-        }
-        return n;
-    }
-
-    /**
-     * Counts outside both what was there when the chunk arrived and what was there when you left are somebody else's
-     * doing. Checking both ends keeps out what you built yourself, and containers a server only shows you up close.
-     */
-    private void compareContents(long key, WorldChunk chunk, long now) {
-        if (mc.world == null) return;
-        if (!mc.world.getRegistryKey().equals(contentsDimension)) { contents.clear(); contentsDimension = mc.world.getRegistryKey(); }
-        if (contents.size() > 20000) contents.clear();
-        int count = countContents(chunk);
-        Contents old = contents.put(key, new Contents(count, count, 0));
-        if (old == null || old.leftAt() == 0) return;
-        long gap = (now - old.leftAt()) / 1000;
-        if (gap < minGapSeconds.get()) return;
-        int added = count - Math.max(old.arrived(), old.left()), gone = Math.min(old.arrived(), old.left()) - count;
-        if (Math.max(added, gone) >= minDrift.get())
-            mark(key, "contents changed in the " + gap + "s you were away");
-    }
-
-    /**
-     * What a chunk looked like, reduced to the parts that matter.
-     *
-     * growing: how many of each block that only changes when the ground is ticked — crops, saplings,
-     *          leaves, grass, vines, kelp, cane and the rest. They sit still in a chunk nobody is near.
-     * filled:  how many sections below the hiding height came back as a solid fill of one or two
-     *          kinds of block, which natural ground never is.
-     */
-    private record State(Map<Integer, Integer> growing, int filled, long when) {}
-    private final Map<Long, State> leftStates = new ConcurrentHashMap<>();
-
-    private State readState(WorldChunk chunk) {
-        Map<Integer, Integer> growing = new java.util.HashMap<>();
-        int filled = 0;
-        int below = hiddenBelow.get();
-        net.minecraft.world.chunk.ChunkSection[] sections = chunk.getSectionArray();
-        for (int si = 0; si < sections.length; si++) {
-            net.minecraft.world.chunk.ChunkSection sec = sections[si];
-            if (sec == null || sec.isEmpty()) continue;
-            int sy = chunk.sectionIndexToCoord(si) << 4;
-            boolean low = sy + 15 < below;
-            boolean ticks = sec.hasRandomBlockTicks();
-            if (!low && !ticks) continue;
-            int[] kinds = {0, 0};                       // distinct solid states, solid blocks
-            sec.getBlockStateContainer().count((st, n) -> {
-                if (st.isAir()) return;
-                kinds[0]++; kinds[1] += n;
-                // amethyst and dripstone are left out: some servers hide those on their own, and
-                // their coming and going would read as growth
-                if (ticks && st.hasRandomTicks() && !isHiddenBySomeServers(st))
-                    growing.merge(net.minecraft.block.Block.getRawIdFromState(st), n, Integer::sum);
-            });
-            if (low && kinds[1] == 4096 && kinds[0] <= 2) filled++;
-        }
-        return new State(growing, filled, System.currentTimeMillis());
-    }
-
-    private static boolean isHiddenBySomeServers(net.minecraft.block.BlockState st) {
-        String p = shama.addon.util.BlockPaths.of(st.getBlock());
-        return p.contains("amethyst") || p.contains("dripstone");
-    }
-
-    private void compareStates(long key, State old, State now) {
-        long gap = (now.when() - old.when()) / 1000;
-        if (gap < minGapSeconds.get()) return;               // you were only just here
-
-        // ground that was filled in when you left and is real now — or the other way round
-        if (old.filled() > 0 && now.filled() == 0) {
-            mark(key, "hidden ground came back real after " + gap + "s — someone else is down there");
-            return;
-        }
-        if (old.filled() == 0 && now.filled() >= 2) {
-            mark(key, "real ground was being sent here and now it is filled in — someone was down there");
-            return;
-        }
-
-        int changed = 0;
-        for (var e : old.growing().entrySet()) changed += Math.abs(e.getValue() - now.growing().getOrDefault(e.getKey(), 0));
-        for (var e : now.growing().entrySet()) if (!old.growing().containsKey(e.getKey())) changed += e.getValue();
-        changed /= 2;                                        // each change moves one block between two states
-        if (changed >= minDrift.get())
-            mark(key, changed + " growing blocks changed in the " + gap + "s you were away");
-    }
-
-    /** How many well-grown plants a chunk holds, stopping once it has enough. */
-    private int countGrown(WorldChunk chunk, int enough) {
-        int grown = 0;
-        net.minecraft.world.chunk.ChunkSection[] sections = chunk.getSectionArray();
-        for (int si = 0; si < sections.length; si++) {
-            net.minecraft.world.chunk.ChunkSection sec = sections[si];
-            if (sec == null || sec.isEmpty() || !sec.hasAny(this::grownCandidate)) continue;
-            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
-                var st = sec.getBlockState(x, y, z);
-                if (!st.isAir() && wellGrown(st) && ++grown >= enough) return grown;
-            }
-        }
-        return grown;
-    }
-
-    /** Cheap first pass for the palette check: could this block type ever count as grown? */
-    private boolean grownCandidate(net.minecraft.block.BlockState st) {
-        if (st.isAir()) return false;
-        return switch (shama.addon.util.BlockPaths.of(st.getBlock())) {
-            case "wheat", "carrots", "potatoes", "beetroots", "nether_wart", "sugar_cane", "cactus", "bamboo",
-                 "kelp", "twisting_vines", "weeping_vines", "pointed_dripstone", "amethyst_cluster", "large_amethyst_bud" -> true;
-            default -> false;
-        };
-    }
-
-    /** Plants that only reach an advanced stage if something kept ticking the chunk. */
-    private boolean wellGrown(net.minecraft.block.BlockState st) {
-        String p = shama.addon.util.BlockPaths.of(st.getBlock());
-        // amethyst goes through the shared matcher, then only the grown stages count as tick evidence
-        if (shama.addon.util.AmethystScan.isAmethystLike(st))
-            return p.equals("amethyst_cluster") || p.equals("large_amethyst_bud");
-        switch (p) {
-            case "wheat", "carrots", "potatoes", "beetroots", "nether_wart" -> {
-                // The age is read out of the state's own text rather than through the property API,
-                // whose method names have moved between versions. toString gives e.g. [age=7].
-                String s2 = st.toString();
-                int i = s2.indexOf("age=");
-                if (i < 0) return false;
-                int j = i + 4, v = 0;
-                while (j < s2.length() && Character.isDigit(s2.charAt(j))) { v = v * 10 + (s2.charAt(j) - '0'); j++; }
-                return v >= 5;                                          // near or at full growth
-            }
-            // these only stack up over many random ticks
-            case "sugar_cane", "cactus", "bamboo", "kelp", "twisting_vines", "weeping_vines" -> { return true; }
-            case "pointed_dripstone" -> { return true; }
-            default -> { return false; }
-        }
-    }
+    // ---------------------------------------------------------------- held in memory
 
     @EventHandler
-    private void onBlockChange(PacketEvent.Receive event) {
-        if (!quietChanges.get() || mc.world == null || mc.player == null) return;
-        if (!(event.packet instanceof net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket p)) return;
+    private void onPacket(PacketEvent.Receive event) {
+        if (!instantArrival.get()) return;
+        long now = System.currentTimeMillis();
+        if (event.packet instanceof ChunkRenderDistanceCenterS2CPacket p) held.centre(p.getChunkX(), p.getChunkZ(), mc.options.getClampedViewDistance(), now);
+        else if (event.packet instanceof ChunkDataS2CPacket p) held.arrived(p.getChunkX(), p.getChunkZ(), now);
+    }
 
+    // ---------------------------------------------------------------- changes nobody visible is making
+
+    @EventHandler
+    private void onBlockUpdate(BlockUpdateEvent event) {
+        if (!quietChanges.get() || mc.world == null || mc.player == null || unsettled()) return;
+        if (event.oldState == null || event.newState == null || event.oldState == event.newState) return;
+        BlockPos pos = event.pos;
+        int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
+        if (mine(cx, cz) || Reveals.isReveal(event.oldState, event.newState) || Reveals.isNatural(event.oldState, event.newState)) return;
         // somebody visible could account for it; only count changes with nobody around
-        for (var pl : mc.world.getPlayers()) {
-            if (pl == mc.player) continue;
-            if (pl.squaredDistanceTo(p.getPos().getX(), p.getPos().getY(), p.getPos().getZ()) < 64 * 64) return;
+        for (PlayerEntity pl : mc.world.getPlayers()) {
+            if (pl != mc.player && pl.squaredDistanceTo(pos.getX(), pos.getY(), pos.getZ()) < 64 * 64) return;
         }
-        long key = ChunkPos.toLong(p.getPos().getX() >> 4, p.getPos().getZ() >> 4);
-        if (quietCount.merge(key, 1, Integer::sum) >= quietMin.get()) {
-            quietCount.remove(key);
-            mark(key, "blocks changing with nobody in sight");
+        long key = ChunkPos.toLong(cx, cz), now = System.currentTimeMillis();
+        long[] c = changes.computeIfAbsent(key, k -> new long[]{now, 0});
+        if (now - c[0] > activeFor.get() * 1000L) { c[0] = now; c[1] = 0; }
+        if (++c[1] >= quietMin.get()) mark(key, "blocks changing with nobody in sight");
+    }
+
+    // ---------------------------------------------------------------- mobs walking about
+
+    private void watchMovement() {
+        Map<Integer, double[]> now = new HashMap<>();
+        for (Entity e : mc.world.getEntities()) {
+            if (e == mc.player || !(e instanceof LivingEntity)) continue;
+            int cx = e.getBlockX() >> 4, cz = e.getBlockZ() >> 4;
+            if (mine(cx, cz)) continue;
+            now.put(e.getId(), new double[]{e.getX(), e.getZ()});
+            double[] was = lastSpot.get(e.getId());
+            if (was == null) continue;
+            double dx = e.getX() - was[0], dz = e.getZ() - was[1];
+            if (dx * dx + dz * dz > 0.25) mark(ChunkPos.toLong(cx, cz), e.getType().getName().getString() + " walking about");
         }
+        lastSpot.clear();
+        lastSpot.putAll(now);
     }
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
-        if (mc.player == null || traces.isEmpty()) return;
-        int pcx = mc.player.getChunkPos().x, pcz = mc.player.getChunkPos().z;
-        int keep = chunkRange.get() + 12;
-        traces.keySet().removeIf(k -> Math.abs(new ChunkPos(k).x - pcx) > keep
-                                   || Math.abs(new ChunkPos(k).z - pcz) > keep);
+        if (mc.player == null || mc.world == null) return;
+        if (seenWorld != mc.world) { seenWorld = mc.world; reset(); }
+        long now = System.currentTimeMillis();
+        ChunkPos me = mc.player.getChunkPos();
+        long[] last = myPath.peekLast();
+        if (last == null || last[1] != me.x || last[2] != me.z) myPath.addLast(new long[]{now, me.x, me.z});
+        else last[0] = now;
+        while (myPath.size() > 1 && now - myPath.peekFirst()[0] > LINGER) myPath.pollFirst();
+
+        if (++ticks % 20 != 0) return;
+        if (movement.get() && !unsettled()) watchMovement(); else lastSpot.clear();
+        if (instantArrival.get()) {
+            for (long key : held.judge(now, adaptive.get() ? 0 : instantWithin.get(), heldMin.get())) {
+                // ground you only just left is still open because of you
+                if (!unsettled() && !SelfActivity.INSTANCE.leftRecently(key, 10 * 60_000L)) mark(key, "already open when you came near");
+            }
+        }
+
+        live.values().removeIf(t -> now - t > activeFor.get() * 1000L);
+        changes.values().removeIf(c -> now - c[0] > activeFor.get() * 1000L);
+        regions.values().removeIf(r -> { r.values().removeIf(t -> now - t > REGION_MEMORY); return r.isEmpty(); });
+        if (announced.size() > 20000) announced.clear();
+
+        if (!chat.get()) unsaid = 0;
+        else if (unsaid > 0 && now - lastSaid >= CHAT_GAP) {
+            ChunkPos cp = new ChunkPos(newest);
+            shama.addon.util.Chat.info("[ActiveChunk] %d, %d: %s%s", cp.getStartX() + 8, cp.getStartZ() + 8, newestWhy,
+                unsaid > 1 ? " (and " + (unsaid - 1) + " more)" : "");
+            unsaid = 0; lastSaid = now;
+        }
     }
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (mc.player == null || traces.isEmpty()) return;
+        if (mc.player == null) return;
         int pcx = mc.player.getChunkPos().x, pcz = mc.player.getChunkPos().z, r = chunkRange.get();
         SettingColor c = traceColor.get();
         Color fill = new Color(c.r, c.g, c.b, c.a);
         Color line = new Color(c.r, c.g, c.b, Math.min(255, c.a + 140));
         var cam = meteordevelopment.meteorclient.utils.render.RenderUtils.center;
 
-        for (long key : traces.keySet()) {
+        for (long key : live.keySet()) {
             ChunkPos cp = new ChunkPos(key);
             if (Math.abs(cp.x - pcx) > r || Math.abs(cp.z - pcz) > r) continue;
             double x0 = cp.getStartX(), z0 = cp.getStartZ(), y = boxY.get();
             event.renderer.box(x0, y, z0, x0 + 16, y + 1, z0 + 16, fill, line, shapeMode.get(), 0);
             if (tracers.get()) event.renderer.line(cam.x, cam.y, cam.z, x0 + 8, y, z0 + 8, line);
         }
+
+        if (!regionsOn.get()) return;
+        double maxSq = regionDistance.get() * regionDistance.get(), y = regionY.get();
+        Color rl = regionColor.get(), rf = new Color(rl.r, rl.g, rl.b, 30);
+        for (var e : regions.entrySet()) {
+            if (e.getValue().size() < regionMin.get()) continue;
+            double x0 = ChunkPos.getPackedX(e.getKey()) * 512.0, z0 = ChunkPos.getPackedZ(e.getKey()) * 512.0;
+            double dx = x0 + 256 - mc.player.getX(), dz = z0 + 256 - mc.player.getZ();
+            if (dx * dx + dz * dz <= maxSq) event.renderer.box(x0, y, z0, x0 + 512, y + 1, z0 + 512, rf, rl, ShapeMode.Both, 0);
+        }
     }
 
     @Override
-    public String getInfoString() { return traces.isEmpty() ? null : Integer.toString(traces.size()); }
+    public String getInfoString() { return live.isEmpty() ? null : Integer.toString(live.size()); }
 }

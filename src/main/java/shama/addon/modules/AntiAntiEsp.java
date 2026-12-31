@@ -36,6 +36,10 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.Vec3d;
 import shama.addon.ShamaAddon;
 import shama.addon.detect.Leaks;
+import shama.addon.parts.BlockEntities;
+import shama.addon.parts.ChunkReload;
+import shama.addon.parts.HeightSpoof;
+import shama.addon.parts.RenderRefresh;
 import shama.addon.util.Bridge.ModuleChat;
 import shama.addon.util.Bridge;
 
@@ -92,12 +96,12 @@ public class AntiAntiEsp extends Module {
 
     private final Setting<Boolean> fromParticles = sgSources.add(new BoolSetting.Builder()
         .name("particles")
-        .description("Read particles. Amethyst, dripstone drips, portals and lava all give themselves away this way, and it works even when the block itself has been stripped out of the chunk you were sent.")
+        .description("Read particles that name the block they come from, such as falling dust or dripstone drips. Only the blocks in the list below count; smoke, hits and mob effects say nothing about what is there.")
         .defaultValue(true).build());
 
     private final Setting<Boolean> fromSounds = sgSources.add(new BoolSetting.Builder()
         .name("sounds")
-        .description("Read sounds. Amethyst chimes, water drips and machinery all carry a position, so a place that is silent in your chunk data can still be noisy on this channel.")
+        .description("Read sounds that name the block they come from: a chest opening, a furnace crackling, amethyst chiming. Only the blocks in the list below count, so footsteps, mobs and cave noise never mark anything.")
         .defaultValue(true).build());
 
     // ---------------------------------------------------------------- filter
@@ -110,7 +114,7 @@ public class AntiAntiEsp extends Module {
 
     private final Setting<Boolean> onlyHidden = sgFilter.add(new BoolSetting.Builder()
         .name("only-hidden")
-        .description("Only keep positions where your client currently shows deepslate, stone or air. That mismatch is the protection caught in the act — the server described something real in a place it told you was solid rock.")
+        .description("Only keep positions where your client currently shows plain rock. That mismatch is the protection caught in the act: the server described something real in a place it told you was solid. Containers and grown crystals also count when they turn up in what looked like open air with nobody near enough to have placed them.")
         .defaultValue(true).build());
 
     private final Setting<Boolean> belowYOnly = sgFilter.add(new BoolSetting.Builder()
@@ -183,7 +187,7 @@ public class AntiAntiEsp extends Module {
         .name("block-color").description("Colour for blocks recovered from change or block-entity packets.")
         .defaultValue(new SettingColor(0, 255, 140, 220)).build());
     private final Setting<SettingColor> hintColor = sgRender.add(new ColorSetting.Builder()
-        .name("hint-color").description("Colour for positions recovered from particles or sounds, where the exact block is unknown.")
+        .name("hint-color").description("Colour for blocks given away by a particle or a sound.")
         .defaultValue(new SettingColor(255, 190, 0, 180)).build());
     private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
         .name("shape-mode").description("Outline only, filled sides only, or both.")
@@ -194,6 +198,8 @@ public class AntiAntiEsp extends Module {
     /** position -> {when it was seen, 0 = a known block / 1 = a particle or sound hint} */
     private final Map<Long, long[]> found = new ConcurrentHashMap<>();
     private final java.util.Set<Long> announced = ConcurrentHashMap.newKeySet();
+    private net.minecraft.registry.RegistryKey<net.minecraft.world.World> foundIn;
+    private int checkTick;
     /** How far the server says it sends real chunks; -1 until it tells us. */
     private int serverDistance = -1;
 
@@ -274,37 +280,36 @@ public class AntiAntiEsp extends Module {
     private final StorageBypass storage = new StorageBypass();
     private final Bridge.Inbox storagePackets = new Bridge.Inbox();
 
+    /** Every way of making the server send the ground again, and the block entity finder. */
+    private final shama.addon.util.Part[] parts = {new RenderRefresh(this), new ChunkReload(this), new HeightSpoof(this), new BlockEntities(this)};
+
     private final LeakEsp leaks = new LeakEsp();
     private final Bridge.Inbox leakPackets = new Bridge.Inbox();
 
     public AntiAntiEsp() {
         super(shama.addon.ShamaAddon.HUNT, "anti-anti-esp++",
-            "Recovers blocks the server left out of your chunk data. It listens to the messages that carry a real position — block entities, particles, sounds, live block changes — and keeps only the ones landing where your client shows plain stone, which is the server contradicting itself.");
+            "Recovers blocks the server left out of your chunk data. It keeps what the server names in a place your client shows as plain rock, which is the server contradicting itself. Also finds block entities and storage, and can force the server to send the ground again.");
     }
 
     @Override
-    public void onActivate() { found.clear(); announced.clear(); leakPackets.clear(); if (leakEsp.get()) leaks.onEnable(); storagePackets.clear(); if (storageEsp.get()) storage.onEnable(); }
+    public void onActivate() { found.clear(); announced.clear(); foundIn = mc.world == null ? null : mc.world.getRegistryKey(); leakPackets.clear(); if (leakEsp.get()) leaks.onEnable(); storagePackets.clear(); if (storageEsp.get()) storage.onEnable(); for (var part : parts) part.start(); }
 
     @Override
-    public void onDeactivate() { found.clear(); announced.clear(); leaks.onDisable(); leakPackets.clear(); storage.onDisable(); storagePackets.clear(); }
+    public void onDeactivate() { for (var part : parts) part.stop(); found.clear(); announced.clear(); leaks.onDisable(); leakPackets.clear(); storage.onDisable(); storagePackets.clear(); }
 
     /** Amethyst always counts, matched with AmethystScan like every other module. */
-    private boolean isAmethyst(BlockPos pos) {
-        if (mc.world == null) return false;
-        try { return shama.addon.util.AmethystScan.isAmethystLike(mc.world.getBlockState(pos)); }
-        catch (Throwable t) { return false; }
+    private static boolean isAmethyst(Block block) {
+        return shama.addon.util.AmethystScan.isAmethystLike(block.getDefaultState());
     }
 
     private boolean wanted(BlockPos pos, Block block) {
-        if (mc.player == null) return false;
         // A block turning to air is somebody breaking it, which is activity, not a hidden find.
         // deep-activity++ is the module for that; recording it here just fills the list with holes.
-        if (block == Blocks.AIR || block == Blocks.CAVE_AIR || block == Blocks.VOID_AIR) return false;
+        if (mc.player == null || block == null || block == Blocks.AIR || block == Blocks.CAVE_AIR || block == Blocks.VOID_AIR) return false;
         if (belowYOnly.get() && pos.getY() > belowY.get()) return false;
         if (mc.player.getBlockPos().getSquaredDistance(pos) > (double) range.get() * range.get()) return false;
-        if (isAmethyst(pos)) return true;                     // amethyst is always worth keeping
-        if (block == null) return true;                       // position-only channels
-        var it = block.asItem();
+        if (isAmethyst(block)) return true;                   // amethyst is always worth keeping
+        var it = block instanceof net.minecraft.block.ShulkerBoxBlock ? net.minecraft.item.Items.SHULKER_BOX : block.asItem();
         return it != net.minecraft.item.Items.AIR && watch.get().contains(it);
     }
 
@@ -316,14 +321,24 @@ public class AntiAntiEsp extends Module {
         return Math.max(dx, dz) > serverDistance;
     }
 
-    /** True when the client currently shows filler here — proof the chunk data was a lie. */
-    private boolean looksHidden(BlockPos pos) {
+    /** True when the client shows something here that cannot be right, going by the block the server just named. */
+    private boolean looksHidden(BlockPos pos, Block block) {
         if (pastSendRange(pos)) return true;        // certain: chunk data never reached this far
+        if (mc.world == null || !shama.addon.util.Geodes.LevelUtil.isLoaded(mc.world, pos.getX() >> 4, pos.getZ() >> 4)) return false;
+        BlockState shown = mc.world.getBlockState(pos);
+        if (shown.isOf(block)) return false;        // your client already draws it, so nothing was hidden
         if (!onlyHidden.get()) return true;
-        if (mc.world == null) return true;
-        Block b = mc.world.getBlockState(pos).getBlock();
-        return b == Blocks.DEEPSLATE || b == Blocks.STONE || b == Blocks.AIR
-            || b == Blocks.TUFF || b == Blocks.NETHERRACK || b == Blocks.END_STONE;
+        if (shama.addon.util.Reveals.isFiller(shown.getBlock()) || shown.isOf(Blocks.TUFF)) return true;
+        if (!shown.isAir() || somebodyNear(pos)) return false;
+        // A crystal starts as a small bud, so a bigger one out of thin air was there all along. Anything else
+        // that simply grows or gets laid in the open is ordinary.
+        return block instanceof net.minecraft.block.BlockEntityProvider || isAmethyst(block) && block != Blocks.SMALL_AMETHYST_BUD;
+    }
+
+    /** Somebody you can see is close enough to have just placed it. */
+    private boolean somebodyNear(BlockPos pos) {
+        for (var pl : mc.world.getPlayers()) if (pl.squaredDistanceTo(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) < 64) return true;
+        return false;
     }
 
     private void record(BlockPos pos, Block block, boolean hint, String what) {
@@ -333,45 +348,52 @@ public class AntiAntiEsp extends Module {
         var self = shama.addon.util.SelfActivity.INSTANCE;
         if (self.placedByMe(pos)) return;
         if (hint && self.near(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 4)) return;
-
-        // A recovery only means something when the server described something real in a place your
-        // client currently shows as filler. If your client already draws it, nothing was hidden and
-        // there is nothing to recover.
-        if (!looksHidden(pos)) return;
+        if (!looksHidden(pos, block)) return;
         long key = pos.asLong();
         found.put(key, new long[]{System.currentTimeMillis(), hint ? 1 : 0});
         if (chat.get() && announced.add(key))
-            shama.addon.util.Chat.info("[AntiAntiEsp] %s at %d, %d, %d — the chunk data hid this",
-                what, pos.getX(), pos.getY(), pos.getZ());
+            shama.addon.util.Chat.info("[AntiAntiEsp] %s at %d, %d, %d, which the chunk data hid (%s)",
+                block.getName().getString(), pos.getX(), pos.getY(), pos.getZ(), what);
+    }
+
+    /** The block a sound comes from, going by its name (block.chest.open), or null when it is not a block's own sound. */
+    private static Block soundSource(PlaySoundS2CPacket p) {
+        String[] parts = p.getSound().getIdAsString().replace("minecraft:", "").split("\\.");
+        if (parts.length < 3 || !parts[0].equals("block")) return null;
+        // these are made by whoever walks on it, hits it or builds with it, not by the block itself
+        if (parts[2].equals("step") || parts[2].equals("fall") || parts[2].equals("hit") || parts[2].equals("place") || parts[2].equals("break")) return null;
+        var id = net.minecraft.util.Identifier.tryParse(parts[1].equals("blastfurnace") ? "blast_furnace" : parts[1].equals("enchantment_table") ? "enchanting_table" : parts[1]);
+        return id == null ? null : net.minecraft.registry.Registries.BLOCK.getOptionalValue(id).orElse(null);
+    }
+
+    /** The block a particle names, or null for particles that say nothing about what is there. */
+    private static Block particleSource(ParticleS2CPacket p) {
+        if (p.getParameters() instanceof net.minecraft.particle.BlockStateParticleEffect b) return b.getBlockState().getBlock();
+        var id = net.minecraft.registry.Registries.PARTICLE_TYPE.getId(p.getParameters().getType());
+        return id != null && id.getPath().contains("dripstone") ? Blocks.POINTED_DRIPSTONE : null;
+    }
+
+    private void changed(BlockPos pos, Block block, boolean listen) {
+        // The one thing that removes a find: the server telling us this block is now something
+        // we do not care about. A rescan coming back empty never removes anything.
+        if (forgetOnUpdate.get() && !wanted(pos, block)) found.remove(pos.asLong());
+        if (listen) record(pos, block, false, "block change");
     }
 
     @EventHandler
     private void onPacket(PacketEvent.Receive event) {
         if (mc.world == null || mc.player == null) return;
 
-        if (fromBlockUpdates.get() && event.packet instanceof BlockUpdateS2CPacket p) {
-            BlockPos bp = p.getPos().toImmutable();
-            // The one thing that removes a find: the server telling us this block is now something
-            // we do not care about. A rescan coming back empty never removes anything.
-            if (forgetOnUpdate.get() && found.containsKey(bp.asLong()) && !wanted(bp, p.getState().getBlock()))
-                found.remove(bp.asLong());
-            record(bp, p.getState().getBlock(), false, "block change");
-        }
-        else if (fromBulkUpdates.get() && event.packet instanceof ChunkDeltaUpdateS2CPacket bulk) {
-            bulk.visitUpdates((bp, state) -> record(bp.toImmutable(), state.getBlock(), false, "block change"));
-        }
-        else if (fromBlockEntities.get() && event.packet instanceof BlockEntityUpdateS2CPacket be) {
-            // the block itself is not named here, so accept it on position alone
-            record(be.getPos().toImmutable(), null, false, "block entity");
-        }
-        else if (fromParticles.get() && event.packet instanceof ParticleS2CPacket p) {
-            BlockPos at = BlockPos.ofFloored(p.getX(), p.getY(), p.getZ());
-            record(at, null, true, "particles");
-        }
-        else if (fromSounds.get() && event.packet instanceof PlaySoundS2CPacket p) {
-            BlockPos at = BlockPos.ofFloored(p.getX(), p.getY(), p.getZ());
-            record(at, null, true, "sound");
-        }
+        if (event.packet instanceof BlockUpdateS2CPacket p)
+            changed(p.getPos().toImmutable(), p.getState().getBlock(), fromBlockUpdates.get());
+        else if (event.packet instanceof ChunkDeltaUpdateS2CPacket bulk)
+            bulk.visitUpdates((bp, state) -> changed(bp.toImmutable(), state.getBlock(), fromBulkUpdates.get()));
+        else if (fromBlockEntities.get() && event.packet instanceof BlockEntityUpdateS2CPacket be)
+            record(be.getPos().toImmutable(), Leaks.BlockEntityLeakTracker.blockFromType(be.getBlockEntityType()), false, "block entity");
+        else if (fromParticles.get() && event.packet instanceof ParticleS2CPacket p)
+            record(BlockPos.ofFloored(p.getX(), p.getY(), p.getZ()), particleSource(p), true, "particles");
+        else if (fromSounds.get() && event.packet instanceof PlaySoundS2CPacket p)
+            record(BlockPos.ofFloored(p.getX(), p.getY(), p.getZ()), soundSource(p), true, "sound");
     }
 
     /**
@@ -432,6 +454,13 @@ public class AntiAntiEsp extends Module {
     @EventHandler
     private void onTick(TickEvent.Post event) {
         tryForce();
+        // positions only mean something in the world they came from
+        if (mc.world != null && mc.world.getRegistryKey() != foundIn) { foundIn = mc.world.getRegistryKey(); found.clear(); announced.clear(); }
+        // standing right next to one, with nothing there: it is gone
+        if (mc.player != null && ++checkTick % 20 == 0) found.keySet().removeIf(k -> {
+            BlockPos at = BlockPos.fromLong(k);
+            return mc.player.getBlockPos().getSquaredDistance(at) < 36 && mc.world.getBlockState(at).isAir();
+        });
         if (found.isEmpty() || forgetOnUpdate.get()) return;      // updates handle removal instead
         long cutoff = System.currentTimeMillis() - keepSeconds.get() * 1000L;
         found.entrySet().removeIf(e -> e.getValue()[0] < cutoff);
@@ -447,10 +476,12 @@ public class AntiAntiEsp extends Module {
         Color hLine = new Color(hc.r, hc.g, hc.b, hc.a), hFill = new Color(hc.r, hc.g, hc.b, Math.min(120, hc.a / 3));
         var mode = shapeMode.get();
         boolean lines = tracers.get();
+        double reach = (double) range.get() * range.get();
 
         for (Map.Entry<Long, long[]> e : found.entrySet()) {
             long k = e.getKey();
             int x = BlockPos.unpackLongX(k), y = BlockPos.unpackLongY(k), z = BlockPos.unpackLongZ(k);
+            if (mc.player.squaredDistanceTo(x, y, z) > reach) continue;
             boolean hint = e.getValue()[1] == 1;
             Color line = hint ? hLine : bLine;
             event.renderer.box(x, y, z, x + 1, y + 1, z + 1, hint ? hFill : bFill, line, mode, 0);
@@ -951,10 +982,11 @@ public class AntiAntiEsp extends Module {
             };
         }
 
-        /** Anti-ESP that swaps a real block entity for air or stone is undone on your client. */
+        /** Anti-ESP that swaps a real block entity for air or stone is undone on your client. One that was broken, or that you are standing next to, really is gone. */
         void onPacketReceiveNetty(PacketEvent.Receive event) {
             if (event.packet instanceof BlockUpdateS2CPacket packet) {
-                if (Leaks.BlockEntityLeakTracker.containsReal(packet.getPos())) {
+                if (Leaks.BlockEntityLeakTracker.containsReal(packet.getPos()) && !Leaks.BlockEntityLeakTracker.brokenHere(packet.getPos())
+                    && !shama.addon.util.SelfActivity.INSTANCE.near(packet.getPos().getX(), packet.getPos().getY(), packet.getPos().getZ(), 8)) {
                     BlockState state = packet.getState();
                     if (state.isAir() || state.isOf(Blocks.STONE) || state.isOf(Blocks.DEEPSLATE)) {
                         event.cancel();

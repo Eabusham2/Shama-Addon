@@ -14,6 +14,7 @@ import re, glob, os, collections, sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODS = os.path.join(ROOT, "src/main/java/shama/addon/modules")
+PARTS = os.path.join(ROOT, "src/main/java/shama/addon/parts")
 
 ORDER  = ["HUNT", "COMBAT", "MOVEMENT", "PLAYER", "MISC"]
 TITLES = {"HUNT": "Finding bases, stashes & players", "COMBAT": "Combat",
@@ -134,7 +135,19 @@ def parse(path):
     if not m:
         return None
     cat, name, desc = m.groups()
+    settings, modes = members(s)
+    # features that live inside this module, in the order it creates them
+    for part in re.findall(r"new (\w+)\(this\)", s):
+        file = os.path.join(PARTS, part + ".java")
+        if os.path.exists(file):
+            more, names = members(strip_comments(open(file, encoding="utf-8").read()))
+            settings += more
+            modes += names
+    return {"cat": cat, "name": name, "desc": desc, "settings": settings, "modes": modes}
 
+
+def members(s):
+    """The settings and enums one source file declares."""
     # settings in declaration order, tagged with the group they belong to
     order = {}
     for gm in re.finditer(r'SettingGroup\s+(\w+)\s*=\s*settings\.(?:createGroup\("([^"]+)"\)|getDefaultGroup\(\))', s):
@@ -164,7 +177,7 @@ def parse(path):
         if vals:
             modes.append((em.group(1), vals))
 
-    return {"cat": cat, "name": name, "desc": desc, "settings": settings, "modes": modes}
+    return settings, modes
 
 
 mods = collections.defaultdict(list)

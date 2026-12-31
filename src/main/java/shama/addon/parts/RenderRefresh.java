@@ -1,22 +1,24 @@
-package shama.addon.modules;
+package shama.addon.parts;
 
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.orbit.EventHandler;
+import shama.addon.util.Part;
 
 /**
- * Render Method++ — all the render-distance tricks in one, each a separate tick:
- *   • manual        — force a low render distance the whole time the module is on (old sand-debug)
- *   • y-drop        — snap render distance down when you go below a Y line, restore it when you come back up (old render-distance-y)
- *   • auto-refresh  — pulse the render distance down-then-up below a Y line to force chunks to reload (old flow-render)
- *   • krypton-light-finder — flip Krypton's light-finder on while active
+ * Render refresh, part of anti-anti-esp++ force data: makes the server send the chunks around you again by dropping and
+ * restoring the render distance, so ground it sent but your client never drew shows up.
+ *   manual        hold a low render distance the whole time
+ *   y-drop        hold it low while you are below a height
+ *   auto-refresh  drop and restore it once each time you come down through a height
  */
-public class RenderDistanceBypass extends Module {
-    private final SettingGroup sg = settings.getDefaultGroup();
+public final class RenderRefresh extends Part {
+    private final SettingGroup sg = settings.createGroup("Force Data: render refresh");
 
-    private final Setting<Boolean> manualMode = sg.add(new BoolSetting.Builder().name("manual").description("While this module is on, hold render distance at 'low-distance'. Turn the module off to restore.").defaultValue(false).build());
+    private final Setting<Boolean> renderMethod = sg.add(new BoolSetting.Builder().name("render-method").description("Make the server send the chunks around you again, so ground it sent but your client never drew shows up. The ways of doing it are below.").defaultValue(false).onChanged(v -> refresh()).build());
+    private final Setting<Boolean> manualMode = sg.add(new BoolSetting.Builder().name("refresh-manual").description("Hold render distance at 'low-distance' the whole time. Untick it to go back.").defaultValue(false).build());
     private final Setting<Boolean> yDrop = sg.add(new BoolSetting.Builder().name("y-drop").description("Snap render distance down to 'low-distance' when you go below 'trigger-y', and restore your original when you come back above it.").defaultValue(false).build());
     private final Setting<Boolean> autoRefresh = sg.add(new BoolSetting.Builder().name("auto-refresh").description("Each time you cross below 'trigger-y', briefly drop then restore render distance to force nearby chunks to reload.").defaultValue(true).build());
     private final Setting<Boolean> kryptonLightFinder = sg.add(new BoolSetting.Builder().name("krypton-light-finder").description("Turn Krypton's light-finder on while active (only works if the Krypton mod is installed).").defaultValue(false).build());
@@ -42,7 +44,7 @@ public class RenderDistanceBypass extends Module {
 
     private final Setting<Double> cooldown = sg.add(new DoubleSetting.Builder()
         .name("fire-cooldown")
-        .description("The least time allowed between two refreshes, in seconds. Bobbing up and down across a line, or crossing both lines close together, would otherwise fire it over and over.")
+        .description("How long a height has to wait before it can fire again, in seconds. Each height keeps its own time: bobbing up and down across one will not keep firing it, but falling fast through both still refreshes once for each.")
         .defaultValue(3.0).min(0).max(30).sliderRange(0, 10).decimalPlaces(1).build());
     private final Setting<Double> verifyAfter = sg.add(new DoubleSetting.Builder()
         .name("verify-after")
@@ -56,11 +58,14 @@ public class RenderDistanceBypass extends Module {
     private int expandTimer;
     /** Your own render distance, as last seen while this module was not holding it down. */
     private int userVD = -1;
-    private long lastFire;     // when a refresh last fired
+    private long firstFired, secondFired;   // when each height last fired
+    private boolean again;     // a second height was crossed while a refresh was still running
+    private int gap;           // ticks to stay restored before that second refresh
+    private static final int GAP_TICKS = 4;
     private long windowStart;  // the first refresh of the current check window, 0 when none is open
     private int windowVD = -1; // the render distance that first refresh started from
 
-    private final SettingGroup sgView = settings.createGroup("Visualiser");
+    private final SettingGroup sgView = settings.createGroup("Force Data: refresh visualiser");
     private final Setting<Boolean> visualise = sgView.add(new BoolSetting.Builder()
         .name("visualise")
         .description("Shade the ground this module has forced through, anchored to the spot where it last ran rather than following you. Lets you see exactly what you've covered. Off by default.")
@@ -126,23 +131,25 @@ public class RenderDistanceBypass extends Module {
         }
     }
 
-    public RenderDistanceBypass() { super(shama.addon.ShamaAddon.PLAYER, "render-method++", "Forces chunks to reload so terrain the server sent but your client never drew shows up."); }
+    public RenderRefresh(Module module) { super(module); }
+
+    @Override protected boolean wanted() { return renderMethod.get(); }
 
     private int getVD() { return mc.options.getViewDistance().getValue(); }
     private void setVD(int v) { mc.options.getViewDistance().setValue(v); }
 
-    @Override public void onActivate() {
-        lastFire = 0; windowStart = 0; windowVD = -1; sequence = 0;
+    @Override protected void onActivate() {
+        firstFired = secondFired = 0; again = false; gap = 0; windowStart = 0; windowVD = -1; sequence = 0;
         userVD = mc.options != null ? getVD() : -1;
         if (kryptonLightFinder.get()) setKryptonLightFinder(true);
         if (manualMode.get() && mc.options != null) { restore = getVD(); setVD(lowDistance.get()); }
         if (mc.player != null) anchor = mc.player.getChunkPos();
     }
 
-    @Override public void onDeactivate() {
+    @Override protected void onDeactivate() {
         if (restore > 0 && mc.options != null) setVD(restore);
         else if (windowVD > 0 && mc.options != null && getVD() != windowVD) setVD(windowVD);
-        restore = -1; sequence = 0; expandTimer = 0; wasBelow = false; windowStart = 0; windowVD = -1;
+        restore = -1; sequence = 0; expandTimer = 0; again = false; gap = 0; wasBelow = wasBelow2 = false; lastY = Double.MAX_VALUE; windowStart = 0; windowVD = -1;
         if (kryptonLightFinder.get()) setKryptonLightFinder(false);
     }
 
@@ -159,19 +166,17 @@ public class RenderDistanceBypass extends Module {
         return v;
     }
 
-    /**
-     * Whether a refresh may fire now. Enforces the cooldown, and opens a check window on the first
-     * refresh after a quiet spell, remembering the distance it started from.
-     */
-    private boolean fire() {
-        long now = System.currentTimeMillis();
-        if (lastFire > 0 && now - lastFire < (long) (cooldown.get() * 1000)) return false;
-        lastFire = now;
+    /** Drop the render distance now, remembering what to come back to and opening the check window. */
+    private void startRefresh() {
         if (windowStart == 0) {
-            windowStart = now;
+            windowStart = System.currentTimeMillis();
             windowVD = restore > 0 ? restore : normalVD();
         }
-        return true;
+        // only capture when nothing is already lowered, so a refresh on top of a refresh still
+        // comes back to your real setting
+        if (restore < 0) restore = normalVD();
+        setVD(lowDistance.get()); sequence = refreshTicks.get();
+        anchor = mc.player.getChunkPos();   // shading measures from here
     }
 
     /** Leaving a server mid-refresh must not save the lowered distance into your options. */
@@ -180,7 +185,7 @@ public class RenderDistanceBypass extends Module {
         if (mc.options == null) return;
         if (restore > 0) setVD(restore);
         else if (windowVD > 0 && getVD() != windowVD) setVD(windowVD);
-        restore = -1; sequence = 0; windowStart = 0; windowVD = -1; wasBelow = wasBelow2 = false; lastY = Double.MAX_VALUE;
+        restore = -1; sequence = 0; again = false; gap = 0; windowStart = 0; windowVD = -1; wasBelow = wasBelow2 = false; lastY = Double.MAX_VALUE;
     }
 
     @EventHandler
@@ -200,23 +205,28 @@ public class RenderDistanceBypass extends Module {
         boolean below = y <= triggerY.get();
         boolean below2 = secondLine.get() && y <= secondY.get();
 
-        // A pearl or a server teleport skips the crossing entirely: you were above and the next tick
-        // you are well below. Treat a big downward jump as a crossing so those still refresh.
-        boolean jumped = pearlTrigger.get() && lastY - y > 8.0;
+        // Falling fast can take you through both heights between one tick and the next, or arrive by pearl
+        // with neither of them walked through; each one counts as crossed if you were above it before.
+        boolean first = below && !wasBelow, second = below2 && !wasBelow2;
+        // dropped a long way in one go while already under a height: the deepest one goes again
+        if (!first && !second && pearlTrigger.get() && lastY - y > 8.0) { second = below2; first = below && !below2; }
 
-        // fire once per downward crossing of either line
-        boolean crossed = (below && !wasBelow) || (below2 && !wasBelow2)
-            || (jumped && (below || below2));
-
-        if (autoRefresh.get() && crossed && fire()) {
-            // only capture when nothing is already lowered, so a refresh on top of a refresh still
-            // comes back to your real setting
-            if (restore < 0) restore = normalVD();
-            setVD(lowDistance.get()); sequence = refreshTicks.get();
-            anchor = mc.player.getChunkPos();   // shading measures from here
+        long time = System.currentTimeMillis(), wait = (long) (cooldown.get() * 1000);
+        first &= time - firstFired >= wait;
+        second &= time - secondFired >= wait;
+        if (autoRefresh.get() && (first || second)) {
+            if (first) firstFired = time;
+            if (second) secondFired = time;
+            // already lowered for the height above: finish that one, then go again from down here
+            if (sequence > 0) again = true; else startRefresh();
         }
         boolean heldLow = yDrop.get() && below;
-        if (sequence > 0 && --sequence == 0 && restore > 0 && !heldLow) { setVD(restore); restore = -1; }
+        if (sequence > 0) {
+            if (--sequence == 0) {
+                if (heldLow) again = false;             // staying down anyway, nothing to go again for
+                else if (restore > 0) { setVD(restore); restore = -1; if (again) gap = GAP_TICKS; }
+            }
+        } else if (gap > 0 && --gap == 0) { again = false; startRefresh(); }
 
         // y-drop: stay low while below, restore (after delay) when back above
         if (yDrop.get()) {
@@ -228,7 +238,7 @@ public class RenderDistanceBypass extends Module {
         // what it was before that refresh. A refresh still running is let finish first, and y-drop
         // holding it low on purpose is left alone but told the right number to go back to.
         long now = System.currentTimeMillis();
-        if (windowStart > 0 && now - windowStart >= (long) (verifyAfter.get() * 1000) && sequence == 0) {
+        if (windowStart > 0 && now - windowStart >= (long) (verifyAfter.get() * 1000) && sequence == 0 && gap == 0) {
             if (windowVD > 0) {
                 if (heldLow) restore = windowVD;
                 else {

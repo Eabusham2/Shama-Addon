@@ -2,6 +2,7 @@ package shama.addon.modules;
 
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import meteordevelopment.meteorclient.events.world.BlockUpdateEvent;
 import meteordevelopment.meteorclient.events.world.ChunkDataEvent;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
@@ -10,17 +11,19 @@ import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
+import net.minecraft.block.BlockState;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.FallingBlockEntity;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
-import net.minecraft.network.packet.s2c.play.ChunkDeltaUpdateS2CPacket;
+import net.minecraft.entity.EntityType;
+import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 
-import java.util.HashSet;
+import shama.addon.util.Reveals;
+
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -80,8 +83,20 @@ public class DeepActivity extends Module {
         .defaultValue(1).min(1).max(6).sliderRange(1, 6).build());
     private final Setting<Integer> minUpdates = sg.add(new IntSetting.Builder()
         .name("min-updates").description("Block updates in a chunk (below the Y level) before it's highlighted.").defaultValue(3).min(1).max(50).sliderRange(1, 20).visible(customThresholds::get).build());
+    private final Setting<Integer> activityWindow = sg.add(new IntSetting.Builder()
+        .name("activity-window")
+        .description("How close together those updates have to come, in seconds. A few stray changes spread over your whole session are nothing; the same number inside a minute is somebody at work.")
+        .defaultValue(60).min(5).max(600).sliderRange(10, 180).build());
+    private final Setting<Boolean> ignoreReveals = sg.add(new BoolSetting.Builder()
+        .name("ignore-reveals")
+        .description("Ignore stone, deepslate, netherrack and end stone turning into something else, or something turning into them. Servers that hide the ground fill it with that rock and swap in the real blocks as you get close, which looks exactly like a lot of digging. Mining alerts still see somebody digging through it a block at a time.")
+        .defaultValue(true).build());
+    private final Setting<Boolean> ignoreNatural = sg.add(new BoolSetting.Builder()
+        .name("ignore-natural")
+        .description("Ignore changes the world makes by itself: water and lava flowing, plants, crystals and dripstone growing, ice, snow, leaves and rusting copper.")
+        .defaultValue(true).build());
     private final Setting<Boolean> droppedItems = sg.add(new BoolSetting.Builder()
-        .name("dropped-items").description("A newly-appeared dropped item/block below the Y level flags the chunk instantly, ignoring the minimum.").defaultValue(true).build());
+        .name("dropped-items").description("Flag a chunk below the Y level when a pile of items is dropped there, ignoring the minimum. Only items that are still flying out count, not ones that were already on the ground when you came near.").defaultValue(true).build());
     private final Setting<Double> settleSeconds = sg.add(new DoubleSetting.Builder()
         .name("ignore-after-load").description("Ignore a chunk's block updates for this long after it loads — skips the anti-xray reveal burst.").defaultValue(3).min(0).sliderRange(0, 10).decimalPlaces(1).build());
     private final Setting<Integer> burstLimit = sg.add(new IntSetting.Builder()
@@ -238,36 +253,40 @@ public class DeepActivity extends Module {
     private final Setting<SettingColor> lineColor = sgR.add(new ColorSetting.Builder().name("line-color").description("Colour of the box outline.").defaultValue(new SettingColor(255, 60, 60, 220)).build());
     private final Setting<SettingColor> fillColor = sgR.add(new ColorSetting.Builder().name("fill-color").description("Colour of the filled part of the box.").defaultValue(new SettingColor(255, 60, 60, 45)).build());
 
-    private final Map<Long, Integer> counts = new ConcurrentHashMap<>();
+    private final Map<Long, long[]> counts = new ConcurrentHashMap<>();   // zone -> [windowStartMs, updates]
+    /** Rock broken this tick, by zone. One or two blocks is somebody digging; a lot at once is the server revealing ground. */
+    private final Map<Long, List<BlockPos>> rockBroken = new ConcurrentHashMap<>();
+    private static final int DIGGING_PER_TICK = 3;
+    private final java.util.concurrent.ConcurrentLinkedQueue<BlockPos> newDrops = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private final Map<Long, Long> flagged = new ConcurrentHashMap<>();   // chunkKey -> flag time
     private final Map<Long, Long> chunkLoad = new ConcurrentHashMap<>(); // chunkKey -> load time (reveal window)
     private final Map<Long, long[]> burstWindow = new ConcurrentHashMap<>(); // chunkKey -> [windowStartMs, countThisSecond, countedBigBurst]
     private final Map<Long, Long> bigBurst = new ConcurrentHashMap<>();      // chunkKey -> times it hit the burst cap
-    private final Set<Integer> seenItems = new HashSet<>();              // dropped-item ids seen last scan
-    private boolean itemsBaselined;
-    private int tick;
 
     public DeepActivity() { super(shama.addon.ShamaAddon.HUNT, "deep-activity++", "Everything block-update based, each its own tick: hidden chunk activity below a Y line, raw update positions anywhere, and mining-rate / tunnel alerts."); }
 
-    @Override public void onActivate() { counts.clear(); flagged.clear(); chunkLoad.clear(); burstWindow.clear(); bigBurst.clear(); seenItems.clear(); dropCount.clear(); itemsBaselined = false; }
-    @Override public void onDeactivate() { everAlerted.clear(); rawHits.clear(); miningBreaks.clear(); miningCount = 0; miningTimer = 0; counts.clear(); flagged.clear(); chunkLoad.clear(); burstWindow.clear(); bigBurst.clear(); seenItems.clear(); lockHits.clear(); lockedZones.clear(); mobSpan.clear(); mobsNow.clear(); tickLoad.clear(); farmZones.clear(); amethyst.clear(); }
+    @Override public void onActivate() { counts.clear(); flagged.clear(); chunkLoad.clear(); burstWindow.clear(); bigBurst.clear(); rockBroken.clear(); newDrops.clear(); dropCount.clear(); }
+    @Override public void onDeactivate() { everAlerted.clear(); rawHits.clear(); miningBreaks.clear(); miningCount = 0; miningTimer = 0; counts.clear(); flagged.clear(); chunkLoad.clear(); burstWindow.clear(); bigBurst.clear(); rockBroken.clear(); newDrops.clear(); lockHits.clear(); lockedZones.clear(); mobSpan.clear(); mobsNow.clear(); tickLoad.clear(); farmZones.clear(); amethyst.clear(); }
 
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
         chunkLoad.put(event.chunk().getPos().toLong(), System.currentTimeMillis());
     }
 
+    /** Every block change the server sends, single or bulk, as it is applied, so what was there before is known. */
+    @EventHandler
+    private void onBlockUpdate(BlockUpdateEvent event) {
+        if (mc.world == null || event.oldState == null || event.newState == null || event.oldState == event.newState) return;
+        handleUpdate(event.pos.toImmutable(), event.oldState, event.newState);
+    }
+
+    /** Items and falling blocks as they appear. */
     @EventHandler
     private void onPacket(PacketEvent.Receive event) {
-        if (mc.world == null) return;
-        // Mining and explosions arrive as BULK section updates, not single block updates — without this,
-        // raw positions and mining alerts never saw anyone breaking blocks.
-        if (event.packet instanceof ChunkDeltaUpdateS2CPacket bulk) {
-            bulk.visitUpdates((bp, state) -> handleUpdate(bp.toImmutable(), state.isAir()));
-            return;
-        }
-        if (!(event.packet instanceof BlockUpdateS2CPacket p)) return;
-        handleUpdate(p.getPos().toImmutable(), p.getState().isAir());
+        if (!droppedItems.get() || !(event.packet instanceof EntitySpawnS2CPacket p) || p.getY() >= yLevel.get()) return;
+        // an item lying still was there already and has only just come into range; a fresh drop is still moving
+        boolean item = p.getEntityType() == EntityType.ITEM && p.getVelocity().lengthSquared() > 0.0025;
+        if (item || p.getEntityType() == EntityType.FALLING_BLOCK) newDrops.add(BlockPos.ofFloored(p.getX(), p.getY(), p.getZ()));
     }
 
     /** True when this change is close enough to you that it's almost certainly your own doing. */
@@ -277,32 +296,37 @@ public class DeepActivity extends Module {
         return mc.player.getBlockPos().getSquaredDistance(pos) <= r * r;
     }
 
-    private void handleUpdate(BlockPos pos, boolean nowAir) {
+    private void handleUpdate(BlockPos pos, BlockState old, BlockState now) {
         if (isSelf(pos)) return;                                  // your own mining shouldn't flag you
+        var self = shama.addon.util.SelfActivity.INSTANCE;
+        if (ignoreSelf.get() && (self.brokenByMe(pos.getX(), pos.getY(), pos.getZ()) || self.placedByMe(pos))) return;
+        if (Reveals.isReveal(old, now) && ignoreReveals.get()) {
+            // held until the end of the tick, when it is clear whether this was one block or a whole patch
+            if (miningAlerts.get() && now.isAir()) {
+                List<BlockPos> rock = rockBroken.computeIfAbsent(zoneKey(pos.getX() >> 4, pos.getZ() >> 4), k -> new ArrayList<>());
+                if (rock.size() <= DIGGING_PER_TICK) rock.add(pos);
+            }
+            return;
+        }
+        if (ignoreNatural.get() && Reveals.isNatural(old, now)) return;
         // merged activity-finder: remember update positions (optionally only below the Y line)
         if (rawPositions.get() && (!rawRespectY.get() || pos.getY() < yLevel.get()))
             rawHits.put(pos.asLong(), fadeTicks.get());
-        // merged mining-monitor: count breaks (block -> air) that aren't your own
-        if (miningAlerts.get() && nowAir && mc.player != null
-            && (!miningRespectY.get() || pos.getY() < yLevel.get())
-            && mc.player.getBlockPos().getSquaredDistance(pos) >= (double) miningMinDistance.get() * miningMinDistance.get()) {
-            miningCount++; miningLast = pos;
-            if (tunnelShape.get()) { miningBreaks.add(miningLast); if (miningBreaks.size() > 512) miningBreaks.remove(0); }
-        }
+        if (now.isAir()) countBreak(pos);
         if (pos.getY() >= yLevel.get()) return;
         long ck = zoneKey(pos.getX() >> 4, pos.getZ() >> 4);
         if (farmGuard.get()) {
             if (farmZones.contains(ck)) return;                       // known farm: already flagged, skip the work
             if (tickLoad.merge(ck, 1, Integer::sum) > farmCap.get()) { farmZones.add(ck); return; }
         }
-        long now = System.currentTimeMillis();
+        long time = System.currentTimeMillis();
 
-        Long loaded = chunkLoad.get(ck);
-        if (loaded != null && now - loaded < (long) (settleSeconds.get() * 1000)) return; // inside anti-xray reveal window -> ignore
+        Long loaded = chunkLoad.get(ChunkPos.toLong(pos.getX() >> 4, pos.getZ() >> 4));
+        if (loaded != null && time - loaded < (long) (settleSeconds.get() * 1000)) return; // inside anti-xray reveal window -> ignore
 
         // per-second burst cap: farms (lots of legit updates) count fully; only absurd bursts are capped
-        long[] w = burstWindow.computeIfAbsent(ck, k -> new long[]{now, 0, 0});
-        if (now - w[0] >= 1000) { w[0] = now; w[1] = 0; w[2] = 0; }
+        long[] w = burstWindow.computeIfAbsent(ck, k -> new long[]{time, 0, 0});
+        if (time - w[0] >= 1000) { w[0] = time; w[1] = 0; w[2] = 0; }
         if (w[1] >= burstLimit.get()) {
             // this chunk hit the cap this second (a big burst). One reveal is fine, but if the same
             // spot bursts repeatedly it's real activity (a farm), so flag after it happens >2 times.
@@ -315,13 +339,24 @@ public class DeepActivity extends Module {
         }
         w[1]++;
 
-        int c = counts.merge(ck, 1, Integer::sum);
-        if (c >= hitsNeeded(minUpdates)) flag(ck, "activity");
+        long[] c = counts.computeIfAbsent(ck, k -> new long[]{time, 0});
+        if (time - c[0] > activityWindow.get() * 1000L) { c[0] = time; c[1] = 0; }
+        if (++c[1] >= hitsNeeded(minUpdates)) flag(ck, "activity");
+    }
+
+    /** merged mining-monitor: count breaks (block -> air) that aren't your own. */
+    private void countBreak(BlockPos pos) {
+        if (!miningAlerts.get() || mc.player == null || miningRespectY.get() && pos.getY() >= yLevel.get()) return;
+        if (mc.player.getBlockPos().getSquaredDistance(pos) < (double) miningMinDistance.get() * miningMinDistance.get()) return;
+        miningCount++; miningLast = pos;
+        if (tunnelShape.get()) { miningBreaks.add(miningLast); if (miningBreaks.size() > 512) miningBreaks.remove(0); }
     }
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
         tickLoad.clear();   // per-tick counter for the farm guard
+        for (List<BlockPos> rock : rockBroken.values()) if (rock.size() <= DIGGING_PER_TICK) rock.forEach(this::countBreak);
+        rockBroken.clear();
         if (++dropTimer >= Math.max(2, dropWindow.get())) { dropTimer = 0; dropCount.clear(); }
         if (rawPositions.get()) { rawHits.replaceAll((k, v) -> v - 1); rawHits.values().removeIf(v -> v <= 0); }
         else rawHits.clear();
@@ -335,30 +370,18 @@ public class DeepActivity extends Module {
         } else { miningCount = 0; miningTimer = 0; miningBreaks.clear(); }
         if (mc.world == null || mc.player == null) return;
 
-        // newly-appeared dropped items / falling blocks below Y0 -> instant flag
-        if (droppedItems.get() && tick++ % 5 == 0) {
-            Set<Integer> current = new HashSet<>();
-            for (Entity e : mc.world.getEntities()) {
-                if (e.getY() >= yLevel.get()) continue;
-                if (isSelf(e.getBlockPos())) continue;
-                if (!(e instanceof ItemEntity) && !(e instanceof FallingBlockEntity)) continue;
-                current.add(e.getId());
-                if (itemsBaselined && !seenItems.contains(e.getId())) {
-                    long zk = zoneKey(e.getBlockPos().getX() >> 4, e.getBlockPos().getZ() >> 4);
-                    // items that arrive with a freshly loaded chunk were already on the ground
-                    if (ignoreOnLoad.get()) {
-                        Long loaded = chunkLoad.get(ChunkPos.toLong(e.getBlockPos().getX() >> 4, e.getBlockPos().getZ() >> 4));
-                        if (loaded != null && mc.world.getTime() - loaded < loadGraceTicks.get()) continue;
-                    }
-                    if (dropCount.merge(zk, 1, Integer::sum) >= dropBurst.get()) {
-                        dropCount.remove(zk);
-                        flag(zk, dropBurst.get() + " items dropped at once");
-                    }
-                }
+        // freshly dropped items / falling blocks below Y0 -> instant flag
+        BlockPos drop;
+        while ((drop = newDrops.poll()) != null) {
+            if (isSelf(drop)) continue;
+            // items that arrive with a freshly loaded chunk were already on the ground
+            Long loaded = chunkLoad.get(ChunkPos.toLong(drop.getX() >> 4, drop.getZ() >> 4));
+            if (ignoreOnLoad.get() && loaded != null && System.currentTimeMillis() - loaded < loadGraceTicks.get() * 50L) continue;
+            long zk = zoneKey(drop.getX() >> 4, drop.getZ() >> 4);
+            if (dropCount.merge(zk, 1, Integer::sum) >= dropBurst.get()) {
+                dropCount.remove(zk);
+                flag(zk, dropBurst.get() + " items dropped at once");
             }
-            seenItems.clear();
-            seenItems.addAll(current);
-            itemsBaselined = true; // first scan just records the baseline, doesn't flag pre-existing items
         }
 
         // clear highlights for chunks we've now come close enough to render
@@ -430,13 +453,11 @@ public class DeepActivity extends Module {
                   .add(new net.minecraft.util.math.Vec3d(e.getX(), e.getY(), e.getZ()));
         }
         double r = mobRadius.get(), r2 = r * r;
-        int need = hitsNeeded(mobMin);
+        int need = scaled(mobMin, 14);          // 14 at the default sensitivity, so a wild herd is not a farm
         for (var en : byType.entrySet()) {
             var list = en.getValue();
-            // Biggest cluster first, so a small wild herd never hides a farm of the same animal. After
-            // that, any other cluster only counts if it reaches min-mobs on its own.
-            int floor = need;
-            while (list.size() >= floor) {
+            // Biggest cluster first, so a small wild herd never hides a farm of the same animal.
+            while (list.size() >= need) {
                 java.util.List<net.minecraft.util.math.Vec3d> best = java.util.List.of();
                 net.minecraft.util.math.Vec3d bestCentre = null;
                 for (net.minecraft.util.math.Vec3d centre : list) {
@@ -445,12 +466,11 @@ public class DeepActivity extends Module {
                         if (centre.squaredDistanceTo(other) <= r2) near.add(other);
                     if (near.size() > best.size()) { best = near; bestCentre = centre; }
                 }
-                if (best.size() < floor) break;
+                if (best.size() < need) break;
                 flagMobs(bestCentre, best, en.getKey().getName().getString());
                 java.util.Set<net.minecraft.util.math.Vec3d> taken = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
                 taken.addAll(best);
                 list.removeIf(taken::contains);
-                floor = Math.max(need, mobMin.get());
             }
         }
     }

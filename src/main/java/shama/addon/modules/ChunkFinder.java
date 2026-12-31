@@ -34,6 +34,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import shama.addon.oresim.SeedScan.AdvancedScanner;
+import shama.addon.parts.PastActivity;
+import shama.addon.parts.SusChunks;
 import shama.addon.detect.HiddenPlayers.ChallengeToast;
 import shama.addon.detect.HiddenPlayers.ChunkAreas;
 import shama.addon.util.Glyphs.ChunkOverlay;
@@ -224,6 +226,8 @@ public class ChunkFinder extends Module {
     private final Map<Long, java.util.List<BlockPos>> highlights = new ConcurrentHashMap<>();
     private final Set<Integer> seenEntities = ConcurrentHashMap.newKeySet();
     private final ConcurrentLinkedQueue<String> alerts = new ConcurrentLinkedQueue<>();
+    private static final int ALERT_TICKS = 100, ALERT_LINES = 3;
+    private int alertTick;
     // Background scan pool so heavy chunk analysis never blocks the render thread.
     private final Set<Long> scanned = ConcurrentHashMap.newKeySet();
     private java.util.concurrent.ExecutorService scanner;
@@ -241,7 +245,7 @@ public class ChunkFinder extends Module {
     }
 
     public ChunkFinder() {
-        super(shama.addon.ShamaAddon.HUNT, "chunk-finder++", "Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity), plus a chunk scanner.");
+        super(shama.addon.ShamaAddon.HUNT, "chunk-finder++", "Finds chunks somebody has been at: bases, stashes, overgrown farms and ground that was lived on. Every detection method is its own switch, with a chunk scanner and the sus finders alongside.");
     }
 
     private final java.util.Map<Long,Integer> loaded = new java.util.concurrent.ConcurrentHashMap<>();
@@ -249,7 +253,7 @@ public class ChunkFinder extends Module {
     // ------------------------------------------------------------------ chunk scanner
 
     private final SettingGroup sgCs = settings.createGroup("Chunk scanner");
-    private final Setting<Boolean> mainFinder = sgCs.add(new BoolSetting.Builder().name("main-finder").description("Run the detection methods in the groups above. Untick it to run only the chunk scanner below.").defaultValue(true).build());
+    private final Setting<Boolean> mainFinder = sgCs.add(new BoolSetting.Builder().name("main-finder").description("Run the detection methods in the groups above. Untick it to run only the chunk scanner and the groups below.").defaultValue(true).onChanged(v -> flagged.clear()).build());
     private final Setting<Boolean> chunkScanner = sgCs.add(new BoolSetting.Builder().name("chunk-scanner").description("Also run the chunk scanner: it marks chunks with signs of player activity, like patched-up shafts and stacked blocks that generation would not leave. With the advanced scanner and the world seed, it rebuilds what each chunk should look like and marks what differs. Runs alongside the methods above.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.scannerEngine.onEnable(); else this.scannerEngine.onDisable(); } }).build());
     private final Setting<Boolean> csAdvancedScanner = sgCs.add(new BoolSetting.Builder().name("scanner-advanced-scanner").description("Rebuild each chunk's natural terrain, ores and decorations from the world seed and mark blocks that differ. Needs the seed.").defaultValue(false).visible(chunkScanner::get).build());
     private final Setting<String> csSeed = sgCs.add(new StringSetting.Builder().name("scanner-seed").description("World seed for the advanced scanner.").defaultValue("").visible(() -> chunkScanner.get() && csAdvancedScanner.get()).build());
@@ -285,8 +289,14 @@ public class ChunkFinder extends Module {
         if (chunkScanner.get()) scannerEngine.onRender3D(event);
     }
 
+    /** Overgrown chunks, the sus finder and better sus chunk, with their own settings and drawing. */
+    private final SusChunks sus = new SusChunks(this);
+    /** Signs that somebody was at a chunk before you. */
+    private final PastActivity past = new PastActivity(this);
+
     @Override
     public void onActivate() {
+        sus.start(); past.start();
         if (chunkScanner.get()) scannerEngine.onEnable();
         scannerInbox.clear();
         flagged.clear(); seenEntities.clear(); alerts.clear(); highlights.clear(); scanned.clear();
@@ -295,6 +305,7 @@ public class ChunkFinder extends Module {
 
     @Override
     public void onDeactivate() {
+        sus.stop(); past.stop();
         if (chunkScanner.get()) scannerEngine.onDisable();
         scannerInbox.clear();
         flats.clear();
@@ -456,10 +467,9 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onTick(meteordevelopment.meteorclient.events.world.TickEvent.Post event) {
-        if (!mainFinder.get()) return;
-        tickLoaded();
+        if (mainFinder.get()) tickLoaded();
         if (mc.world == null || mc.player == null) return;
-        if (useMethod(mEntities, true) || useMethod(mVelocity, true)) {
+        if (mainFinder.get() && (useMethod(mEntities, true) || useMethod(mVelocity, true))) {
             for (Entity e : mc.world.getEntities()) {
                 if (e == mc.player) continue;
                 if (mc.player.distanceTo(e) > entityRange.get()) continue;
@@ -482,8 +492,12 @@ public class ChunkFinder extends Module {
             highlights.keySet().removeIf(k -> Math.abs(new ChunkPos(k).x - pcx) > keep || Math.abs(new ChunkPos(k).z - pcz) > keep);
             scanned.removeIf(k -> Math.abs(new ChunkPos(k).x - pcx) > keep || Math.abs(new ChunkPos(k).z - pcz) > keep);
         }
-        String line; int n = 0;
-        while ((line = alerts.poll()) != null && n++ < 20) shama.addon.util.Chat.info(line);
+        // a few lines at a time; flying over new ground can turn up dozens at once
+        if (++alertTick % ALERT_TICKS == 0 && !alerts.isEmpty()) {
+            for (int n = 0; n < ALERT_LINES && !alerts.isEmpty(); n++) shama.addon.util.Chat.info(alerts.poll());
+            if (!alerts.isEmpty()) shama.addon.util.Chat.info("[ChunkFinder] and " + alerts.size() + " more, all boxed");
+            alerts.clear();
+        }
     }
 
     private void scan(WorldChunk chunk) {
@@ -590,7 +604,15 @@ public class ChunkFinder extends Module {
     /** Level patches found, keyed so one chunk can hold several at different heights. */
     private final java.util.Map<Long, int[]> flats = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private void flag(BlockPos pos) {
+    /** A chunk with signs of an earlier visitor. Flagged and drawn like every other find here. */
+    public void flagPast(long chunk, String why) {
+        ChunkPos cp = new ChunkPos(chunk);
+        flag(new BlockPos(cp.getStartX() + 8, (int) (double) renderY.get(), cp.getStartZ() + 8), why);
+    }
+
+    private void flag(BlockPos pos) { flag(pos, null); }
+
+    private void flag(BlockPos pos, String why) {
         // your own mining and building trips the same signals, so skip anything right next to you
         if (mc.player != null && ignoreNearMe.get() > 0) {
             int d = ignoreNearMe.get();
@@ -612,7 +634,7 @@ public class ChunkFinder extends Module {
         // `flagged` gets pruned as you move away, so on its own it would re-announce a chunk every
         // time you wander back. `announced` is never pruned, so each chunk is only ever reported once.
         if (chatAlert.get() && announced.add(key))
-            alerts.add(String.format("[ChunkFinder] suspicious chunk at X:%d Z:%d", cp.x * 16 + 8, cp.z * 16 + 8));
+            alerts.add(String.format("[ChunkFinder] suspicious chunk at X:%d Z:%d%s", cp.x * 16 + 8, cp.z * 16 + 8, why == null ? "" : ", " + why));
     }
 
     @EventHandler
@@ -632,7 +654,6 @@ public class ChunkFinder extends Module {
 
     @EventHandler
     private void onRender(Render3DEvent event) {
-        if (!mainFinder.get()) return;
         if (mc.player == null || flagged.isEmpty()) return;
         double y = renderY.get();
         Color fill = sideColor.get(), line = lineColor.get();
@@ -698,7 +719,7 @@ public class ChunkFinder extends Module {
     }
 
     @Override
-    public String getInfoString() { return String.valueOf(flagged.size()); }
+    public String getInfoString() { return flagged.size() + (sus.isActive() ? ", " + sus.info() : ""); }
 
     /** Chunk scanner: marks chunks with signs of player activity, such as patched mine shafts and stacked blocks that natural generation would not leave, optionally checked against the terrain the world seed should have made. */
     private final class ChunkScanner {

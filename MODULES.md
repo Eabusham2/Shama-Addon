@@ -1,6 +1,6 @@
 # Module reference
 
-Every one of the **104 modules**, what it is for, and what each of its settings does.
+Every one of the **98 modules**, what it is for, and what each of its settings does.
 
 Settings marked *(hidden until enabled)* only appear once the option above them is switched on, so the menu stays short until you need the detail. Anything named **(risky)** fabricates movement, rotation or timing you did not actually perform — those are off by default and can get you rubber-banded or kicked.
 
@@ -12,60 +12,59 @@ The core of the addon. These look for other people's things — bases, stashes, 
 
 ### active-chunk-detector++
 
-Tells a chunk somebody is holding open from one nobody has touched, by reading the parts of its state that only move while a player is near it.
+Marks chunks somebody else is keeping alive right now, and the regions they are busy in. Marks wear off when the activity stops.
 
 **General**
 
 - `chunk-range` — *default `16`*  
-  How far out to keep showing traces, in chunks.
-- `chat` — *default `true`*  
-  Print a message the first time each area is picked up.
+  How far out to show active chunks, in chunks.
+- `active-for` — *default `45`*  
+  How long a chunk stays marked after the last sign of life, in seconds. It drops off after that, so what you see is what is active now.
+- `own-range` — *default `0`*  
+  Ignore chunks this close to you, because you are what is keeping those alive. 0 uses the distance the server says it runs the world around you, which is the right answer on nearly every server.
+- `chat-alerts` — *default `false`*  
+  Say in chat when new active chunks turn up. One line at most every fifteen seconds, however many there are.
 
 **Methods**
 
-- `held-in-memory` — *default `true`*  
-  Flag chunks the server hands back too fast to have come off disk. Reading a chunk from storage takes real time; one already sitting in memory does not, and it is only in memory because something is keeping it there.
-- `instant-threshold` — *default `3`, hidden until enabled*  
-  A chunk arriving within this many milliseconds of the one before counts as instant. Lower is stricter.
-- `instant-run` — *default `20`, hidden until enabled*  
-  How many instant arrivals in a row before it counts. A couple happen naturally; a long run does not.
-- `adaptive-timing` — *default `true`, hidden until enabled*  
-  Work out what a normal arrival gap looks like on this server rather than using a fixed number. Servers that tick regions on separate threads — Folia and its forks — deliver chunks in bursts that a fixed threshold either misses entirely or fires on constantly. Learning the baseline first fixes both.
-- `has-grown` — *default `true`*  
-  Flag chunks holding crops, saplings or plants grown past the stage they reach on their own. Growth only happens while a chunk is being ticked, so advanced growth is proof the ground was held open — and because it is written into the block itself, it survives relogs, works at any distance and does not care how the server threads its regions. This is the one that cannot be fooled.
-- `min-grown` — *default `12`, hidden until enabled*  
-  How many well-grown plants a chunk needs before it counts. A couple grow naturally near spawn chunks; a field of them does not.
-- `ignore-my-range` — *default `12`*  
-  Ignore chunks this close to you, in chunks. Your own presence is what keeps nearby ground loaded and ticking, so anything inside your render distance would flag on you rather than on anybody else. Set it to roughly your render distance.
-- `state-change` — *default `true`*  
-  Remember each chunk exactly as it was when it left your view, and compare it with how it comes back. Crops, saplings, leaves, grass, vines and the like only change while a player is close enough for the ground to be ticked, so if those have moved while you were away, somebody was there. On servers that hide the ground below a height by filling it in when you are alone, the same comparison catches the moment real ground starts being sent instead — which only happens because someone else is down there.
-- `min-gap` — *default `60`, hidden until enabled*  
-  How long you must have been away before a comparison counts, in seconds. Too short and you catch normal ticking from your own presence.
-- `min-change` — *default `3`, hidden until enabled*  
-  How many growing blocks, or contents, have to have changed before it counts. A plant at the very edge can still be ticked for a moment after you leave; a handful more than that means somebody else.
-- `hidden-below-y` — *default `0`, hidden until enabled*  
-  The height below which a server may be hiding the ground by filling it in solid. A section below this that comes back solid with one or two kinds of block is treated as filled in; one that comes back with real caves and ores is real. A chunk switching from one to the other is the tell.
-- `contents-change` — *default `true`, hidden until enabled*  
-  Also compare how many containers, entities and other contents a chunk holds against the last time you were there. If things were added or taken away while you were gone, somebody was there. Uses min-gap and min-change above.
-- `total-time-here` — *default `true`*  
-  Flag chunks the game says players have spent a long time in. It is recorded per chunk and survives after they leave, so it points at where somebody actually lives rather than where they walked. Works in singleplayer and worlds you host; other servers never send this clock, so there it stays quiet.
-- `minutes-spent` — *default `120`, hidden until enabled*  
-  How many minutes of recorded presence a chunk needs.
 - `changes-unattended` — *default `true`*  
-  Flag chunks whose blocks change while no player is visible to you. Something is running there — a farm ticking, or somebody out of render distance.
-- `min-changes` — *default `20`, hidden until enabled*  
-  How many changes with nobody visible before it counts.
+  Mark chunks beyond your own reach whose blocks keep changing with nobody in sight: a farm running, or somebody out of view. Hidden ground being swapped for real blocks does not count, and neither do water, lava and plants.
+- `min-changes` — *default `5`, hidden until enabled*  
+  How many changes it takes, within the active-for time.
+- `mobs-moving` — *default `true`*  
+  Mark chunks beyond your own reach where mobs or players are walking about. Out there everything stands frozen unless somebody else is close enough to keep it running.
+- `held-in-memory` — *default `true`*  
+  Mark chunks the server already had open when you came near them. Every step you take brings in a row of new chunks at once: the ones somebody is holding open come straight away, the rest have to be read from disk first. A quick group next to slow ones is marked. If the whole row arrives together there is nothing to compare, so nothing is.
+- `adaptive-timing` — *default `true`, hidden until enabled*  
+  Compare each chunk with the others in its own row instead of using a fixed time, so it works on quick and slow servers alike.
+- `instant-within` — *default `75`, hidden until enabled*  
+  With adaptive timing off: a chunk that arrives this many milliseconds after coming into range counts as already open.
+- `held-group` — *default `4`, hidden until enabled*  
+  How many quick chunks have to sit side by side. A player holds a whole patch of ground open, so one or two on their own mean nothing.
+
+**Loaded regions**
+
+- `loaded-regions` — *default `true`*  
+  Box whole 512x512 regions that somebody else is keeping busy: chunk loaders, big bases and other places the server is working hard. Only chunks marked active above count, never the ones that are loaded because of you.
+- `min-active-chunks` — *default `6`, hidden until enabled*  
+  How many active chunks a region needs. They are remembered for five minutes, so flying over a region adds up.
+- `region-box-y` — *default `64`, hidden until enabled*  
+  Height to draw the region boxes at.
+- `render-distance` — *default `2048`, hidden until enabled*  
+  How far away regions are still drawn, in blocks.
+- `line-color` — *default `rgba(0, 255, 0, 200)`, hidden until enabled*  
+  Colour of the region boxes.
 
 **Render**
 
 - `box-y` — *default `63`*  
   Height to draw the boxes at. Sea level by default so they sit where you can see them.
 - `color` — *default `rgba(90, 0, 160, 90)`*  
-  Colour of the trace boxes.
+  Colour of the boxes.
 - `shape-mode` — *default `ShapeMode.Both`*  
   Outline only, filled sides only, or both.
 - `tracers` — *default `false`*  
-  Draw a line from you to each trace.
+  Draw a line from you to each active chunk.
 
 
 ### anomaly-scan++
@@ -107,9 +106,15 @@ Learns what ordinary ground looks like on this server, then flags the chunks tha
 
 ### anti-anti-esp++
 
-Recovers blocks the server left out of your chunk data. It listens to the messages that carry a real position — block entities, particles, sounds, live block changes — and keeps only the ones landing where your client shows plain stone, which is the server contradicting itself.
+Recovers blocks the server left out of your chunk data. It keeps what the server names in a place your client shows as plain rock, which is the server contradicting itself. Also finds block entities and storage, and can force the server to send the ground again.
 
 **Modes** — All, Below_Zero, Below_20, Below_30
+
+**Modes** — Command_Sequence, Relog_At_Y
+
+**Modes** — Burst, Constant
+
+**Modes** — Fixed, Oscillate, Jitter, Descend
 
 **General**
 
@@ -131,16 +136,16 @@ Recovers blocks the server left out of your chunk data. It listens to the messag
 - `block-entities` — *default `true`*  
   Read block entities. Chests, hoppers, spawners and signs travel in their own packet with a real position attached, and the protection does not touch it — this is the most reliable channel there is.
 - `particles` — *default `true`*  
-  Read particles. Amethyst, dripstone drips, portals and lava all give themselves away this way, and it works even when the block itself has been stripped out of the chunk you were sent.
+  Read particles that name the block they come from, such as falling dust or dripstone drips. Only the blocks in the list below count; smoke, hits and mob effects say nothing about what is there.
 - `sounds` — *default `true`*  
-  Read sounds. Amethyst chimes, water drips and machinery all carry a position, so a place that is silent in your chunk data can still be noisy on this channel.
+  Read sounds that name the block they come from: a chest opening, a furnace crackling, amethyst chiming. Only the blocks in the list below count, so footsteps, mobs and cave noise never mark anything.
 
 **Filter**
 
 - `beyond-send-range` — *default `true`*  
   Trust anything reported from further away than the server says it sends chunks. It announces that distance itself, so a position past it cannot have come from chunk data at all — it can only have arrived on one of the honest channels. That makes it certain rather than probable, and it needs no guessing about what your client is drawing.
 - `only-hidden` — *default `true`*  
-  Only keep positions where your client currently shows deepslate, stone or air. That mismatch is the protection caught in the act — the server described something real in a place it told you was solid rock.
+  Only keep positions where your client currently shows plain rock. That mismatch is the protection caught in the act: the server described something real in a place it told you was solid. Containers and grown crystals also count when they turn up in what looked like open air with nobody near enough to have placed them.
 - `below-y-only` — *default `true`*  
   Only keep what is under the height below, which is where the ground gets replaced.
 - `below-y` — *default `0`, hidden until enabled*  
@@ -168,7 +173,7 @@ Recovers blocks the server left out of your chunk data. It listens to the messag
 - `block-color` — *default `rgba(0, 255, 140, 220)`*  
   Colour for blocks recovered from change or block-entity packets.
 - `hint-color` — *default `rgba(255, 190, 0, 180)`*  
-  Colour for positions recovered from particles or sounds, where the exact block is unknown.
+  Colour for blocks given away by a particle or a sound.
 - `shape-mode` — *default `ShapeMode.Both`*  
   Outline only, filled sides only, or both.
 - `tracers` — *default `false`*  
@@ -286,6 +291,205 @@ Recovers blocks the server left out of your chunk data. It listens to the messag
 - `storage-hopper-tracer-color` — *default `rgba(80, 80, 80, 255)`, hidden until enabled*  
   Tracer colour for hoppers.
 
+**Force Data: render refresh**
+
+- `render-method` — *default `false`*  
+  Make the server send the chunks around you again, so ground it sent but your client never drew shows up. The ways of doing it are below.
+- `refresh-manual` — *default `false`*  
+  Hold render distance at 'low-distance' the whole time. Untick it to go back.
+- `y-drop` — *default `false`*  
+  Snap render distance down to 'low-distance' when you go below 'trigger-y', and restore your original when you come back above it.
+- `auto-refresh` — *default `true`*  
+  Each time you cross below 'trigger-y', briefly drop then restore render distance to force nearby chunks to reload.
+- `krypton-light-finder` — *default `false`*  
+  Turn Krypton's light-finder on while active (only works if the Krypton mod is installed).
+- `second-line` — *default `true`*  
+  Refresh again at a deeper height. One pass near the surface and another further down catches things the first crossing was too high to reach.
+- `second-y` — *default `-45`, hidden until enabled*  
+  The deeper height. Same rule: it fires on the way down only.
+- `catch-teleports` — *default `true`*  
+  Also fire when you arrive below a line without having walked through it — an ender pearl, or the server moving you. Those skip the crossing entirely, so without this a pearl straight down never refreshes.
+- `trigger-y` — *default `-4`*  
+  The height that triggers a refresh. It fires the moment you cross it going down — you do not have to stay there, and it will fire again next time you come back down through it.
+- `low-distance` — *default `2`*  
+  The reduced render distance (in chunks) used by the methods above.
+- `refresh-ticks` — *default `20`, hidden until enabled*  
+  How many ticks auto-refresh stays collapsed before restoring.
+- `expand-delay` — *default `0`, hidden until enabled*  
+  Ticks y-drop waits before restoring after you go back above trigger-y.
+- `fire-cooldown` — *default `3.0`*  
+  How long a height has to wait before it can fire again, in seconds. Each height keeps its own time: bobbing up and down across one will not keep firing it, but falling fast through both still refreshes once for each.
+- `verify-after` — *default `10.0`*  
+  This long after a refresh, check the render distance is back where it was before that refresh and put it back if it is not. Only the first refresh in that time is checked — it is the one that saw your real setting; any that fire after it within the same stretch would only remember the lowered value.
+
+**Force Data: refresh visualiser**
+
+- `visualise` — *default `false`*  
+  Shade the ground this module has forced through, anchored to the spot where it last ran rather than following you. Lets you see exactly what you've covered. Off by default.
+- `area-chunks` — *default `8`, hidden until enabled*  
+  How far the shading reaches from that spot, in chunks. Match it to your render distance to see the real coverage.
+- `shade-y` — *default `63`, hidden until enabled*  
+  Height to draw the shading at. Sea level by default so it sits where you can see it.
+- `chunk-grid` — *default `false`, hidden until enabled*  
+  Draw the individual chunk squares instead of one solid block of shading.
+- `mark-centre` — *default `true`, hidden until enabled*  
+  Mark the chunk the coverage is measured from.
+- `area-color` — *default `new meteordevelopment.meteorclient.utils.render.color.SettingColor(0, 200, 255, 35)`, hidden until enabled*  
+  Colour of the shaded area.
+- `centre-color` — *default `new meteordevelopment.meteorclient.utils.render.color.SettingColor(255, 255, 0, 220)`, hidden until enabled*  
+  Colour of the centre marker.
+
+**Force Data: chunk reload**
+
+- `chunk-reload` — *default `false`*  
+  Make the server send the chunks around you again by leaving and coming back: with a run of commands (delhome, sethome, rtp, home), or by relogging when you go below a height. Unticks itself when the commands are done.
+- `chunk-reload-key` — *default `Keybind.none()`*  
+  Turns chunk-reload on and off without opening the menu.
+- `reload-method` — *default `Method.Command_Sequence`*  
+  Command sequence runs the commands below to force a chunk reload. Relog at Y is an auto relog: it stays on and relogs once each time you go below a height in the overworld, so the server sends you the chunks again. The command and timing settings only apply to Command sequence.
+- `reload-auto-disable` — *default `true`*  
+  Untick chunk-reload once the command sequence completes.
+- `client-redraw` — *default `false`*  
+  Also force the client to redraw all chunks locally when the sequence finishes (or immediately, if the command sequence is off).
+- `command-sequence` — *default `true`*  
+  Run the server command sequence below (delhome -> sethome -> rtp -> home) to force a real chunk reload.
+- `reload-chat` — *default `true`*  
+  Show progress messages in chat.
+- `reload-loop` — *default `false`, hidden until enabled*  
+  Keep running the command sequence while chunk-reload is ticked.
+
+**Force Data: reload commands**
+
+- `command-1` — *default `"delhome 1"`*  
+  First command.
+- `command-2` — *default `"sethome 1"`*  
+  Second command.
+- `command-3` — *default `"rtp"`*  
+  Third command.
+- `command-4` — *default `"home 1"`*  
+  Fourth command.
+
+**Force Data: reload timing**
+
+- `reload-delay-ticks` — *default `15`*  
+  Base delay between commands (20 ticks = 1s).
+- `reload-random-jitter` — *default `5`*  
+  Random extra ticks added to each delay.
+- `reload-loop-cooldown` — *default `40`, hidden until enabled*  
+  Extra delay before restarting when looping.
+
+**Force Data: relog at Y**
+
+- `relog-y-level` — *default `0`, hidden until enabled*  
+  Relog when you go below this height. You have to have been at least 4 blocks above it for two seconds first, so it fires once per trip down.
+- `relog-delay` — *default `3`, hidden until enabled*  
+  Seconds to wait on the server list before joining back.
+
+**Force Data: height spoof**
+
+- `y-level-spoof (risky)` — *default `false`*  
+  Tell the server you are at another height without moving you, so it sends what it hides from up here. Most anti-cheats catch this, and claiming a height far below you can count as a long fall and kill you.
+- `y-level-spoof-key` — *default `Keybind.none()`*  
+  Turns y-level-spoof on and off without opening the menu.
+- `spoof-timing` — *default `Mode.Burst`*  
+  Burst = flicker once then turn off. Constant = keep spoofing until you toggle it off.
+- `spoof-pattern` — *default `Pattern.Fixed`*  
+  How the fake Y is chosen: a fixed value, an oscillating wave, random jitter, or a smooth descent.
+- `spoof-y-level` — *default `-10`, hidden until enabled*  
+  Target Y level (Fixed/Oscillate/Jitter). Goes to the world floor and below.
+- `spoof-spread` — *default `3`, hidden until enabled*  
+  Oscillate: wave amplitude. Jitter: max random offset. Descend: blocks dropped per tick.
+- `spoof-packets` — *default `1`, hidden until enabled*  
+  Burst mode: how many spoofed packets to send before disabling.
+
+**Block entity finder**
+
+- `block-entity-finder` — *default `false`*  
+  Find chests, hoppers, spawners and other containers below a set height from what the server sends with each chunk: a stash finder that also shows ones your game never draws.
+- `y-threshold` — *default `40`*  
+  Only keep block entities at or below this Y.
+- `containers-only` — *default `true`*  
+  Only storage (chests, barrels, shulkers, hoppers, furnaces...). Off = every block entity.
+- `deduplicate` — *default `true`*  
+  Keep one marker per position; don't re-add when a chunk reloads.
+- `live-updates` — *default `true`*  
+  Also read the raw BlockEntityUpdate packet stream, not just chunk packets.
+- `catch-disguised-blocks` — *default `false`*  
+  Flag block entities the server packs down to bedrock (Y<=spoof-y) to HIDE their real position. On servers that scrub stash coords, these low-Y ghosts are the tell that a stash exists nearby.
+- `spoof-y` — *default `0`, hidden until enabled*  
+  A block entity at or below this Y is treated as a hidden/spoofed position.
+- `be-chat` — *default `true`*  
+  Print each new find to chat.
+- `alert-nbt` — *default `false`, hidden until enabled*  
+  Include the block entity's NBT in the chat alert (observable data only).
+- `max-stored` — *default `2000`*  
+  Cap on finds kept/rendered.
+
+**Block entity render**
+
+- `be-render-distance` — *default `256`*  
+  Only draw finds within this many blocks.
+- `be-tracers` — *default `true`*  
+  Line from camera to each find.
+- `be-shape-mode` — *default `ShapeMode.Both`*  
+  Box fill/outline.
+- `be-fill-color` — *default `rgba(225, 0, 255, 40)`*  
+  Colour of the filled faces of each box.
+- `be-line-color` — *default `rgba(225, 0, 255, 255)`*  
+  Box outline.
+- `be-tracer-color` — *default `rgba(225, 0, 255, 160)`*  
+  Tracer line.
+- `mark-deep-chunks` — *default `false`*  
+  Draw a flat box at sea level over any chunk that holds a block entity below deep-y, once it's past box range. Lets you spot deep-stash chunks from high ground / across the map.
+- `deep-y` — *default `5`, hidden until enabled*  
+  A block entity below this Y makes its chunk get a box.
+- `be-box-y` — *default `63`, hidden until enabled*  
+  Y level to draw the chunk box at (sea level by default).
+- `be-box-distance` — *default `1024`, hidden until enabled*  
+  Max horizontal distance to draw deep-chunk boxes.
+- `be-box-color` — *default `rgba(255, 60, 60, 220)`, hidden until enabled*  
+  Deep-chunk box color.
+
+**Block entity hoppers**
+
+- `hopper-signals` — *default `false`*  
+  Read the comparator signal coming off nearby hoppers. A hopper that reports a changing signal is moving items, which gives away a sorting system or an active farm even when the storage behind it is walled in. Also available on its own as hopper-debug++; running both is harmless.
+- `min-hoppers` — *default `4`, hidden until enabled*  
+  How many hoppers must sit together before it's worth reporting.
+- `hopper-color` — *default `rgba(255, 200, 60, 200)`, hidden until enabled*  
+  Colour used for hopper clusters.
+
+**Block entity hidden storage**
+
+- `hidden-storage` — *default `false`*  
+  Compare the containers the server tells you about against the ones your game is actually drawing. Anything the server sent but you can't see is buried, walled in, or behind a chunk that never rendered — which is exactly where stashes are.
+- `min-hidden` — *default `4`, hidden until enabled*  
+  How many unseen containers a chunk needs before it's reported.
+- `pinpoint` — *default `true`, hidden until enabled*  
+  Box each unseen container individually instead of just marking the chunk, so you know exactly where to dig.
+- `hidden-color` — *default `rgba(255, 0, 200, 220)`, hidden until enabled*  
+  Colour used for unseen containers.
+
+**Block entity dense chunks**
+
+- `stash-chunks` — *default `false`*  
+  Also box whole chunks that are packed with block entities (a stash), not just the individual ones.
+- `stash-threshold` — *default `30`, hidden until enabled*  
+  How many block entities a chunk needs before it counts as a stash.
+- `stash-marker-y` — *default `64`, hidden until enabled*  
+  Y height to draw the dense-chunk marker at.
+- `stash-color` — *default `rgba(255, 0, 120, 200)`, hidden until enabled*  
+  Colour of the dense-chunk marker.
+
+**Block entity depth guard**
+
+- `depth-guard` — *default `false`*  
+  Warn in chat as you approach the anti-cheat's Y limit, and remind you to re-log once you cross it. Chat only — it never disconnects you.
+- `danger-y` — *default `-55`, hidden until enabled*  
+  Y level that triggers the re-log reminder.
+- `warn-distance` — *default `6`, hidden until enabled*  
+  Blocks above danger-Y to start warning.
+
 
 ### base-detector++
 
@@ -311,97 +515,6 @@ Flags chunks emitting heavy particle activity (working bases).
   Colour of the box outline.
 
 
-### block-entity-debug++
-
-Finds chests, hoppers, spawners and other containers below a set height — a stash finder.
-
-**General**
-
-- `y-threshold` — *default `40`*  
-  Only keep block entities at or below this Y.
-- `containers-only` — *default `true`*  
-  Only storage (chests, barrels, shulkers, hoppers, furnaces...). Off = every block entity.
-- `deduplicate` — *default `true`*  
-  Keep one marker per position; don't re-add when a chunk reloads.
-- `live-updates` — *default `true`*  
-  Also read the raw BlockEntityUpdate packet stream, not just chunk packets.
-- `catch-disguised-blocks` — *default `false`*  
-  Flag block entities the server packs down to bedrock (Y<=spoof-y) to HIDE their real position. On servers that scrub stash coords, these low-Y ghosts are the tell that a stash exists nearby.
-- `spoof-y` — *default `0`, hidden until enabled*  
-  A block entity at or below this Y is treated as a hidden/spoofed position.
-- `chat` — *default `true`*  
-  Print each new find to chat.
-- `alert-nbt` — *default `false`, hidden until enabled*  
-  Include the block entity's NBT in the chat alert (observable data only).
-- `max-stored` — *default `2000`*  
-  Cap on finds kept/rendered.
-
-**Render**
-
-- `render-distance` — *default `256`*  
-  Only draw finds within this many blocks.
-- `tracers` — *default `true`*  
-  Line from camera to each find.
-- `shape-mode` — *default `ShapeMode.Both`*  
-  Box fill/outline.
-- `fill-color` — *default `rgba(225, 0, 255, 40)`*  
-  Colour of the filled faces of each box.
-- `line-color` — *default `rgba(225, 0, 255, 255)`*  
-  Box outline.
-- `tracer-color` — *default `rgba(225, 0, 255, 160)`*  
-  Tracer line.
-- `mark-deep-chunks` — *default `false`*  
-  Draw a flat box at sea level over any chunk that holds a block entity below deep-y, once it's past box range. Lets you spot deep-stash chunks from high ground / across the map.
-- `deep-y` — *default `5`, hidden until enabled*  
-  A block entity below this Y makes its chunk get a box.
-- `box-y` — *default `63`, hidden until enabled*  
-  Y level to draw the chunk box at (sea level by default).
-- `box-distance` — *default `1024`, hidden until enabled*  
-  Max horizontal distance to draw deep-chunk boxes.
-- `box-color` — *default `rgba(255, 60, 60, 220)`, hidden until enabled*  
-  Deep-chunk box color.
-
-**Hoppers**
-
-- `hopper-signals` — *default `false`*  
-  Read the comparator signal coming off nearby hoppers. A hopper that reports a changing signal is moving items, which gives away a sorting system or an active farm even when the storage behind it is walled in. Also available on its own as hopper-debug++; running both is harmless.
-- `min-hoppers` — *default `4`, hidden until enabled*  
-  How many hoppers must sit together before it's worth reporting.
-- `hopper-color` — *default `rgba(255, 200, 60, 200)`, hidden until enabled*  
-  Colour used for hopper clusters.
-
-**Hidden Storage**
-
-- `hidden-storage` — *default `false`*  
-  Compare the containers the server tells you about against the ones your game is actually drawing. Anything the server sent but you can't see is buried, walled in, or behind a chunk that never rendered — which is exactly where stashes are.
-- `min-hidden` — *default `4`, hidden until enabled*  
-  How many unseen containers a chunk needs before it's reported.
-- `pinpoint` — *default `true`, hidden until enabled*  
-  Box each unseen container individually instead of just marking the chunk, so you know exactly where to dig.
-- `hidden-color` — *default `rgba(255, 0, 200, 220)`, hidden until enabled*  
-  Colour used for unseen containers.
-
-**Dense Chunks**
-
-- `stash-chunks` — *default `false`*  
-  Also box whole chunks that are packed with block entities (a stash), not just the individual ones.
-- `stash-threshold` — *default `30`, hidden until enabled*  
-  How many block entities a chunk needs before it counts as a stash.
-- `stash-marker-y` — *default `64`, hidden until enabled*  
-  Y height to draw the dense-chunk marker at.
-- `stash-color` — *default `rgba(255, 0, 120, 200)`, hidden until enabled*  
-  Colour of the dense-chunk marker.
-
-**Depth Guard**
-
-- `depth-guard` — *default `false`*  
-  Warn in chat as you approach the anti-cheat's Y limit, and remind you to re-log once you cross it. Chat only — it never disconnects you.
-- `danger-y` — *default `-55`, hidden until enabled*  
-  Y level that triggers the re-log reminder.
-- `warn-distance` — *default `6`, hidden until enabled*  
-  Blocks above danger-Y to start warning.
-
-
 ### break-indicators++
 
 Boxes blocks being broken, shrinking with progress.
@@ -422,9 +535,13 @@ Boxes blocks being broken, shrinking with progress.
 
 ### chunk-finder++
 
-Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity), plus a chunk scanner.
+Finds chunks somebody has been at: bases, stashes, overgrown farms and ground that was lived on. Every detection method is its own switch, with a chunk scanner and the sus finders alongside.
 
 **Modes** — All, Fast, Thorough, Custom
+
+**Modes** — All, Growables, Containers, Custom
+
+**Modes** — Classic, Glow_Scan
 
 **General**
 
@@ -532,7 +649,7 @@ Base/stash chunk finder with selectable detection methods (geology, entities, gr
 **Chunk scanner**
 
 - `main-finder` — *default `true`*  
-  Run the detection methods in the groups above. Untick it to run only the chunk scanner below.
+  Run the detection methods in the groups above. Untick it to run only the chunk scanner and the groups below.
 - `chunk-scanner` — *default `false`*  
   Also run the chunk scanner: it marks chunks with signs of player activity, like patched-up shafts and stacked blocks that generation would not leave. With the advanced scanner and the world seed, it rebuilds what each chunk should look like and marks what differs. Runs alongside the methods above.
 - `scanner-advanced-scanner` — *default `false`, hidden until enabled*  
@@ -549,6 +666,288 @@ Base/stash chunk finder with selectable detection methods (geology, entities, gr
   Draw lines to marked areas.
 - `scanner-sound` — *default `true`, hidden until enabled*  
   Play a sound with the popup when a chunk is marked.
+
+**Sus chunks**
+
+- `sus-chunks` — *default `true`*  
+  Flag chunks where plants and blocks have piled up far past natural amounts, a sign somebody has been living or AFKing nearby and keeping the area loaded. This switch runs everything in the sus groups; the sus finder and better sus chunk have their own.
+- `sus-chunk-delay` — *default `0.0`*  
+  Hold each newly arrived chunk this long before scanning it. Flying somewhere new delivers chunks faster than they can be checked, and the queue starts dropping the oldest ones before they are ever looked at. A short delay lets the backlog clear first, so nothing is thrown away unscanned. 0 scans as fast as it can.
+- `sus-zone-size` — *default `1`*  
+  Group chunks into zones this many across before deciding anything. 1 keeps every chunk separate, which is the most precise. Higher merges neighbours into one find, so a base spread over several chunks reports once instead of lighting up a whole grid. 6 is the widest, which covers a large base without swallowing unrelated ground.
+- `sus-custom-thresholds` — *default `false`*  
+  Set each threshold by hand instead of letting the sensitivity slider work them out. Leave this off unless you want to fine-tune one particular detection.
+- `types-preset` — *default `TypePreset.Custom`*  
+  Quick way to pick what counts as suspicious. All = every type below. Growables = only plants that overgrow when a chunk stays loaded. Containers = storage and player-placed blocks. Custom = use the individual tickboxes.
+- `sus-scan-rate` — *default `4`*  
+  How many newly loaded chunks to analyse each tick. Lower this if the game stutters while flying or after an RTP; raise it to find things sooner.
+- `kelp` — *default `true`, hidden until enabled*  
+  Flag chunks with lots of kelp — usually an underwater kelp farm.
+- `kelp-at-full-height` — *default `true`, hidden until enabled*  
+  Flag kelp only when its columns have grown all the way to the ocean surface. Wild ocean kelp sits at random heights; a chunk kept loaded by a nearby base grows it all to max over time. The exception-amount is how many columns are allowed to still be short.
+- `kelp-surface-y` — *default `62`, hidden until enabled*  
+  Y a kelp column's top must reach to count as grown-to-max (ocean surface is 62).
+- `natural-tolerance` — *default `2`*  
+  Extra tolerance (added on top of sensitivity) for naturally-occurring types (kelp, bamboo, vines, cave growth, amethyst, etc.) so wild growth isn't flagged. Global like sensitivity, applied per-type at flag time: an excepted type won't trip a chunk on its own, but any OTHER type over its threshold still will (e.g. tolerable bamboo + a real kelp farm still flags on kelp).
+- `vines` — *default `true`, hidden until enabled*  
+  Flag chunks with long vine growth — often a hidden vine/XP farm.
+- `cocoa` — *default `true`, hidden until enabled*  
+  Flag chunks with many cocoa pods — a cocoa bean farm.
+- `cave-vines` — *default `true`, hidden until enabled*  
+  Flag chunks with lots of glow-berry cave vines — a cave-vine farm.
+- `amethyst` — *default `true`, hidden until enabled*  
+  Flag chunks with lots of amethyst — someone farming a geode.
+- `rotated-deepslate` — *default `true`, hidden until enabled*  
+  Deepslate placed on a horizontal axis — natural deepslate is always vertical, so this means someone placed it.
+- `bamboo` — *default `true`, hidden until enabled*  
+  Flag chunks with tall/dense bamboo — a bamboo farm.
+- `bee-nest` — *default `true`, hidden until enabled*  
+  Flag chunks with several bee nests/hives grouped together — a bee/honey farm.
+- `dripstone` — *default `true`, hidden until enabled*  
+  Pointed dripstone / dripstone blocks — dripstone farms.
+- `sculk` — *default `true`, hidden until enabled*  
+  Sculk sensors/catalysts/shriekers — deep-dark harvesting or XP setups.
+- `sugar-cane` — *default `true`, hidden until enabled*  
+  Flag chunks with lots of sugar cane — a sugar-cane farm.
+- `containers` — *default `true`, hidden until enabled*  
+  Chests/barrels/shulkers/furnaces packed into a chunk (storage density).
+- `obsidian` — *default `false`, hidden until enabled*  
+  Obsidian (bases/anchors/portals).
+- `moss` — *default `true`, hidden until enabled*  
+  Moss blocks/carpet (lush-cave harvest / bonemeal farms).
+- `azalea` — *default `true`, hidden until enabled*  
+  Azalea / flowering azalea (lush caves above ground = base garden).
+- `glow-lichen` — *default `false`, hidden until enabled*  
+  Flag chunks with lots of glow lichen — harvested lush caves / a base garden.
+- `spore-blossom` — *default `true`, hidden until enabled*  
+  Flag chunks with spore blossoms — a decorated lush-cave base above ground.
+- `big-dripleaf` — *default `true`, hidden until enabled*  
+  Flag chunks with big dripleaf plants — a lush-cave farm/base.
+- `glow-ink` — *default `true`, hidden until enabled*  
+  Dropped glow ink sacs piling up (glow squid farm).
+- `egg` — *default `true`, hidden until enabled*  
+  Dropped eggs of any colour (chicken farm) - uses half the sensitivity (stronger signal).
+- `turtle-scute` — *default `true`, hidden until enabled*  
+  Dropped turtle scutes (turtle farm).
+- `armadillo-scute` — *default `true`, hidden until enabled*  
+  Dropped armadillo scutes (armadillo farm).
+- `goat-horn` — *default `true`, hidden until enabled*  
+  Dropped goat horns (goat horn farm) - uses half the sensitivity, because a wild goat rarely loses one.
+- `cactus` — *default `true`, hidden until enabled*  
+  Cactus grown to full height — like sugar cane, it only stacks up when the chunk stays loaded, so tall cactus means someone is active nearby.
+- `sweet-berries` — *default `true`, hidden until enabled*  
+  Flag chunks where sweet-berry bushes have overgrown from long player presence.
+- `sus-sensitivity` — *default `6`*  
+  How many separate detections a place needs before it gets flagged, out of 20. 1 means a single hit is enough — noisy but misses nothing. 10 means it wants ten before it says anything. This is the only number most people need to touch.
+- `covered-holes` — *default `false`*  
+  Count plugged-up shafts as one of the signals for a suspicious chunk. This is a lighter, chunk-level version of hole-finder++ — that module marks each hole exactly, this one just adds them to the evidence here. Both can run at once.
+- `sus-range` — *default `8`*  
+  How far out to look for and show flagged chunks, measured in chunks around you. 0 = only the chunk you stand in, 8 = a 17x17 chunk area. Bigger = see more but heavier.
+- `sus-chat` — *default `false`*  
+  Print a chat message when a new chunk is flagged.
+
+**Sus player traces**
+
+- `active-chunk` — *default `false`*  
+  Also mark chunks somebody else is holding open right now, which the server hands over much sooner than the ones it has to read from disk. The same check is in active-chunk-detector++, along with the other signs of a chunk being active at this moment. Your own teleports, and ground you only just left, are put down to you.
+- `trace-within` — *default `0`, hidden until enabled*  
+  A chunk that arrives this many milliseconds after coming into range counts as already open. 0 compares it with the other chunks in its row instead, which suits any server.
+- `trace-group` — *default `4`, hidden until enabled*  
+  How many quick chunks have to sit side by side before they are marked.
+- `trace-color` — *default `rgba(90, 0, 160, 90)`, hidden until enabled*  
+  Colour used for chunks flagged this way.
+
+**Sus indirect**
+
+- `long-loaded-chunks` — *default `false`*  
+  Flag chunks players have spent a long time near, from the game's own per-chunk clock. Works in singleplayer and worlds you host; other servers never send this clock, so there it stays quiet.
+- `inhabited-minutes` — *default `180`, hidden until enabled*  
+  Minimum inhabited minutes to flag a chunk (180 = three hours).
+- `weighted-scoring` — *default `false`*  
+  Weighted scoring on top of the counts: vine length, amethyst cluster size and full beehives combined into one score.
+- `weighted-min-score` — *default `6`, hidden until enabled*  
+  Combined scanner score to flag a chunk.
+- `sus-min-column-height` — *default `25`, hidden until enabled*  
+  A vine/cave-vine/bamboo/sugar-cane/kelp column grown at least this tall flags the chunk. Runs alongside the per-type counts.
+- `extreme-column-height` — *default `100`, hidden until enabled*  
+  A column this long is 'extreme' overgrowth — the chunk is drawn in the extreme colour instead.
+- `overgrowth-score` — *default `true`*  
+  Also flag on a weighted overgrowth score (vines x0.5 + dripstone x0.75), not just column length or per-type counts.
+- `base-lock` — *default `true`*  
+  A chunk flagged this many times gets locked as a confirmed base and stays highlighted (in the locked colour) even if the growth stops matching.
+- `lock-after` — *default `3`, hidden until enabled*  
+  Times a chunk must be flagged before it locks as a base.
+- `amethyst-from-packets` — *default `false`*  
+  Also catch amethyst from live block-update packets, which reveals it even in chunks you never fully scan.
+- `amethyst-packet-threshold` — *default `4`, hidden until enabled*  
+  How many amethyst block-updates in a chunk before it flags.
+- `score-unseen-chunks` — *default `false`*  
+  Also score chunks from entity-spawn / sound / chunk-load packets, so a chunk can be flagged even when you can't see its blocks. Runs alongside the block counting.
+- `entity-score` — *default `2`, hidden until enabled*  
+  Points added per entity-spawn packet.
+- `sound-score` — *default `1`, hidden until enabled*  
+  Points added per sound packet.
+- `score-decay-ticks` — *default `200`, hidden until enabled*  
+  How often scores drop by 1 (0 = never).
+- `only-unseen-chunks` — *default `true`, hidden until enabled*  
+  Only score chunks that aren't loaded on your client. The point of indirect detection is finding activity you can't see, so chunks already rendering around you are skipped.
+- `indirect-beam` — *default `true`, hidden until enabled*  
+  Draw a vertical beam on chunks flagged this way, so you can spot them from a distance.
+- `indirect-floor` — *default `false`, hidden until enabled*  
+  Shade the whole chunk footprint on chunks flagged this way.
+- `indirect-beam-color` — *default `rgba(255, 130, 0, 180)`, hidden until enabled*  
+  Colour of the beam.
+- `indirect-floor-color` — *default `rgba(255, 130, 0, 45)`, hidden until enabled*  
+  Colour of the chunk shading.
+- `flag-score` — *default `10`, hidden until enabled*  
+  Score a chunk needs before it's flagged this way.
+
+**Sus amethyst**
+
+- `amethyst-min-clusters` — *default `8`, hidden until enabled*  
+  How many amethyst blocks a chunk needs to flag on amethyst (used instead of the global sensitivity for this one type).
+- `amethyst-include-budding` — *default `true`, hidden until enabled*  
+  Count budding amethyst (the block that grows the crystals).
+- `amethyst-include-block` — *default `false`, hidden until enabled*  
+  Count plain amethyst blocks too (noisier — geodes are full of them).
+- `amethyst-grown-only` — *default `false`, hidden until enabled*  
+  Only count fully-grown clusters, ignoring the small/medium/large buds.
+- `amethyst-require-deep` — *default `false`, hidden until enabled*  
+  Only count amethyst below a Y line (surface geodes are natural; deep ones are usually farmed).
+- `amethyst-max-y` — *default `0`, hidden until enabled*  
+  Only count amethyst at or below this Y.
+- `whole-geode-scan` — *default `false`*  
+  Group connected amethyst into whole geodes instead of only counting blocks. Uses the same scanner as geode-finder++, so a chunk flags on the size of the geode in it rather than on how much amethyst happens to be scattered about.
+- `geode-threshold` — *default `12`, hidden until enabled*  
+  How many connected amethyst blocks make a geode worth flagging the chunk for.
+
+**Sus render**
+
+- `box-y` — *default `63`*  
+  Height to draw the chunk box at. Defaults to sea level so boxes sit where you can actually see them.
+- `sus-shape-mode` — *default `ShapeMode.Both`*  
+  How the boxes are drawn: outline only, filled sides only, or both.
+- `sus-fill-color` — *default `rgba(255, 200, 0, 40)`*  
+  The colour of the filled/shaded part of the box.
+- `sus-chunk-tracers` — *default `false`*  
+  Draw a line from you to each flagged chunk.
+- `amethyst-color` — *default `rgba(190, 120, 255, 90)`*  
+  Colour used for chunks flagged because of amethyst, so a geode being farmed stands out from the other finds.
+- `extreme-color` — *default `rgba(255, 40, 40, 200)`, hidden until enabled*  
+  Colour for chunks with extreme overgrowth.
+- `locked-color` — *default `rgba(255, 0, 255, 200)`, hidden until enabled*  
+  Colour for chunks locked as confirmed bases.
+- `sus-line-color` — *default `rgba(255, 200, 0, 220)`*  
+  The colour of the box outline.
+
+**Sus finder**
+
+- `sus-finder` — *default `false`*  
+  Also run the sus finder: it flags chunks where kelp, vines, bamboo, cocoa, bee nests or amethyst have grown, reading the server's light data to tell grown geodes from fresh ones, and can mark mined-out geode clusters. Runs alongside the main finder.
+- `sus-method` — *default `OsMethod.Classic`, hidden until enabled*  
+  Classic uses the growth signs below; Glow scan reads amethyst and the server's light data only.
+- `sus-spread-radius` — *default `5`, hidden until enabled*  
+  Simulation distance of the server, in chunks: how far from you plants keep growing. Chunks further out than this can only have grown while a player was near them.
+- `sus-packet-sensitivity` — *default `6`, hidden until enabled*  
+  How many signs a chunk needs before it is flagged.
+- `sus-chunk-color` — *default `rgba(255, 4, 4, 96)`, hidden until enabled*  
+  Colour of flagged chunks.
+- `sus-tracers` — *default `true`, hidden until enabled*  
+  Draw lines to flagged areas.
+- `sus-detect-mined-clusters` — *default `false`, hidden until enabled*  
+  Also mark geodes that have been mined out (budding amethyst left behind with the clusters gone).
+- `sus-mined-color` — *default `rgba(166, 77, 255, 96)`, hidden until enabled*  
+  Colour of mined-out geodes.
+- `sus-growth-kelp` — *default `true`, hidden until enabled*  
+  Count fully grown kelp. Classic method only.
+- `sus-growth-cave-vines` — *default `true`, hidden until enabled*  
+  Count grown cave vines. Classic method only.
+- `sus-growth-vines` — *default `true`, hidden until enabled*  
+  Count grown vines. Classic method only.
+- `sus-growth-bamboo` — *default `true`, hidden until enabled*  
+  Count grown bamboo. Classic method only.
+- `sus-growth-cocoa` — *default `true`, hidden until enabled*  
+  Count ripe cocoa. Classic method only.
+- `sus-growth-bee-nests` — *default `true`, hidden until enabled*  
+  Count bee nests full of honey. Classic method only.
+
+**Better sus chunk**
+
+- `better-sus-chunk` — *default `false`*  
+  Also run better sus chunk: it works the other way round, marking the chunks where growth is not overdue, so someone has been near them recently. Runs alongside the main finder.
+- `better-sim-distance` — *default `4`, hidden until enabled*  
+  Simulation distance of the server, in chunks.
+- `better-chunk-color` — *default `rgba(255, 0, 0, 255)`, hidden until enabled*  
+  Colour of marked chunks.
+- `better-min-flag` — *default `40`, hidden until enabled*  
+  How much evidence a chunk needs before it is marked.
+- `better-hole-filter` — *default `false`, hidden until enabled*  
+  Skip lone marked chunks with no marked chunk within the hole distance.
+- `better-hole-distance` — *default `2`, hidden until enabled*  
+  How far, in chunks, the hole filter looks for a neighbour.
+- `better-custom-evidence` — *default `false`, hidden until enabled*  
+  Pick which kinds of growth count as evidence, instead of all of them.
+- `better-count-kelp` — *default `true`, hidden until enabled*  
+  Count kelp as evidence.
+- `better-count-cave-vines` — *default `true`, hidden until enabled*  
+  Count cave vines as evidence.
+- `better-count-weeping-vines` — *default `true`, hidden until enabled*  
+  Count weeping vines as evidence.
+- `better-count-bamboo` — *default `true`, hidden until enabled*  
+  Count bamboo as evidence.
+- `better-count-sugar-cane` — *default `true`, hidden until enabled*  
+  Count sugar cane as evidence.
+- `better-count-cactus` — *default `true`, hidden until enabled*  
+  Count cactus as evidence.
+- `better-count-cocoa` — *default `true`, hidden until enabled*  
+  Count cocoa as evidence.
+- `better-count-sweet-berries` — *default `true`, hidden until enabled*  
+  Count sweet berries as evidence.
+- `better-count-nether-wart` — *default `true`, hidden until enabled*  
+  Count nether wart as evidence.
+- `better-count-crops` — *default `true`, hidden until enabled*  
+  Count crops as evidence.
+- `better-count-stems` — *default `true`, hidden until enabled*  
+  Count stems as evidence.
+- `better-count-amethyst` — *default `true`, hidden until enabled*  
+  Count amethyst as evidence.
+- `better-count-vines` — *default `true`, hidden until enabled*  
+  Count vines as evidence.
+- `better-count-leaves` — *default `true`, hidden until enabled*  
+  Count leaves as evidence.
+- `better-count-grass-dirt` — *default `true`, hidden until enabled*  
+  Count grass & dirt as evidence.
+- `better-count-propagules` — *default `true`, hidden until enabled*  
+  Count mangrove propagules as evidence.
+- `better-count-eyeblossoms` — *default `true`, hidden until enabled*  
+  Count eyeblossoms as evidence.
+- `better-count-snow` — *default `true`, hidden until enabled*  
+  Count snow as evidence.
+- `better-count-ice` — *default `true`, hidden until enabled*  
+  Count ice as evidence.
+
+**Was active**
+
+- `was-active` — *default `true`*  
+  Flag chunks somebody was at before you got there. For chunks that are active at this moment, use active-chunk-detector++.
+- `has-grown` — *default `true`, hidden until enabled*  
+  Flag chunks whose crops, cane, cactus, bamboo, kelp, vines or crystals have nearly all finished growing. Plants only grow while somebody is near, and wild ones generate at every size, so a patch where almost everything is full grown has had company for a long time.
+- `min-grown` — *default `12`, hidden until enabled*  
+  How many full-grown plants of one kind a chunk needs. At least seven in ten of that kind have to be full grown as well.
+- `state-change` — *default `true`, hidden until enabled*  
+  Remember each chunk as it leaves your view and compare it when it comes back. Crops, saplings, leaves, grass and vines only change while a player is near, so if they moved while you were away, somebody was there. Below the hiding height it also catches a chunk that was filled in last time and is real this time, or the other way round.
+- `min-gap` — *default `60`, hidden until enabled*  
+  How long you must have been away before a comparison counts, in seconds. Too short and you catch what your own visit left running.
+- `min-change` — *default `3`, hidden until enabled*  
+  How many growing blocks, or contents, have to have changed before it counts.
+- `hidden-below-y` — *default `0`, hidden until enabled*  
+  The height below which a server may be hiding the ground by filling it in solid. What it shows down there depends on how deep you are yourself, so visits are only compared when you were well above this height both times.
+- `contents-change` — *default `true`, hidden until enabled*  
+  Also compare how many containers and other block entities a chunk holds against the last time you were there. If things were added or taken away while you were gone, somebody was there. Uses min-gap and min-change above.
+- `total-time-here` — *default `true`, hidden until enabled*  
+  Flag chunks the game says players have spent a long time in. It is recorded per chunk and survives after they leave, so it points at where somebody actually lives rather than where they walked. Works in singleplayer and worlds you host; other servers never send this clock, so there it stays quiet.
+- `minutes-spent` — *default `120`, hidden until enabled*  
+  How many minutes of recorded presence a chunk needs.
 
 
 ### chunk-loader++
@@ -613,8 +1012,14 @@ Everything block-update based, each its own tick: hidden chunk activity below a 
   Group chunks into zones this many across before deciding anything. 1 keeps every chunk separate, which is the most precise. Higher merges neighbours into one find, so a base spread over several chunks reports once instead of lighting up a whole grid. 6 is the widest, which covers a large base without swallowing unrelated ground.
 - `min-updates` — *default `3`, hidden until enabled*  
   Block updates in a chunk (below the Y level) before it's highlighted.
+- `activity-window` — *default `60`*  
+  How close together those updates have to come, in seconds. A few stray changes spread over your whole session are nothing; the same number inside a minute is somebody at work.
+- `ignore-reveals` — *default `true`*  
+  Ignore stone, deepslate, netherrack and end stone turning into something else, or something turning into them. Servers that hide the ground fill it with that rock and swap in the real blocks as you get close, which looks exactly like a lot of digging. Mining alerts still see somebody digging through it a block at a time.
+- `ignore-natural` — *default `true`*  
+  Ignore changes the world makes by itself: water and lava flowing, plants, crystals and dripstone growing, ice, snow, leaves and rusting copper.
 - `dropped-items` — *default `true`*  
-  A newly-appeared dropped item/block below the Y level flags the chunk instantly, ignoring the minimum.
+  Flag a chunk below the Y level when a pile of items is dropped there, ignoring the minimum. Only items that are still flying out count, not ones that were already on the ground when you came near.
 - `ignore-after-load` — *default `3`*  
   Ignore a chunk's block updates for this long after it loads — skips the anti-xray reveal burst.
 - `updates-per-second-cap` — *default `200`*  
@@ -780,7 +1185,7 @@ Marks amethyst so you can tell a farmed geode from an untouched one — colour e
 
 **Modes** — Crystals, Geode, Both
 
-**Modes** — Bypass, Light, Glow_Scan
+**Modes** — All, Bypass, Light, Glow_Scan
 
 **General**
 
@@ -875,9 +1280,9 @@ Marks amethyst so you can tell a farmed geode from an untouched one — colour e
 **Amethyst bypass**
 
 - `amethyst-bypass` — *default `false`*  
-  Box amethyst geodes that anti-xray hides. Bypass reads the blocks the server still sends, Light reads the light amethyst gives off, and Glow scan clusters glowing cells.
+  Box amethyst geodes that anti-xray hides. Bypass reads the blocks the server still sends, Light reads the light amethyst gives off, Glow scan clusters glowing cells, and All runs the three together.
 - `bypass-method` — *default `AbMethod.Bypass`, hidden until enabled*  
-  Bypass reads the blocks the server still sends; Light reads the light amethyst gives off; Glow scan clusters glowing cells.
+  All runs every method at once and shows whatever any of them finds. Bypass reads the blocks the server still sends; Light reads the light amethyst gives off; Glow scan clusters glowing cells.
 - `bypass-min-cells` — *default `12`, hidden until enabled*  
   Fewest glowing cells for the glow scan to call it a geode.
 - `bypass-tracer` — *default `false`, hidden until enabled*  
@@ -985,7 +1390,7 @@ Finds shafts someone dug and then plugged behind them, and marks the exact block
 - `obscure-fills` — *default `true`*  
   Also count caps made of blocks that never form underground — planks, wool, concrete, terracotta, glass, bricks, copper, quartz and the rest. None of it generates down there, so a single one sealing a shaft is somebody's doing whatever the depth or shape. People plug a hole with whatever is in their hotbar, and it is usually not cobblestone.
 - `stairs` — *default `true`*  
-  Also catch staircases. They step sideways as they go down, so their walls sit further out than a straight shaft's and would otherwise be missed.
+  Also catch shafts that shift a little on the way down, like a spiral or a staircase. Off, a shaft has to keep exactly the same shape all the way.
 - `chat` — *default `false`*  
   Print a message the first time each chunk's holes are found.
 
@@ -1176,25 +1581,6 @@ Everything to do with light in one place: lit blocks and light sources, where mo
   Skip the faint edges of each light pool so only real sources stand out.
 - `underground-color` — *default `rgba(255, 204, 0, 128)`, hidden until enabled*  
   Colour of the dimmest boxes; stronger light fades toward white.
-
-
-### loaded-region-finder++
-
-Finds 512x512 regions that have an unusual number of chunks loaded — chunk loaders, big bases and other places the server is working hard.
-
-**General**
-
-- `min-loaded-chunks` — *default `16`*  
-  Loaded chunks in a region to flag it.
-
-**Render**
-
-- `box-y` — *default `64`*  
-  The Y height to draw the box/marker at.
-- `render-distance` — *default `2048`*  
-  How far away (in blocks) things are still drawn.
-- `line-color` — *default `rgba(0, 255, 0, 200)`*  
-  Colour of the box outline.
 
 
 ### logout-spots++
@@ -1913,274 +2299,6 @@ Works out where the stronghold is from two ender eye throws and marks the spot.
   Colour of the marker.
 - `tracer` — *default `true`, hidden until enabled*  
   Draw a line from you to the estimate.
-
-
-### sus-chunk-finder++
-
-Finds chunks where plants and blocks have overgrown far past natural amounts — a sign someone has been living or AFKing nearby keeping the area loaded. Not a farm finder.
-
-**Modes** — All, Growables, Containers, Custom
-
-**Modes** — Classic, Glow_Scan
-
-**Types**
-
-- `chunk-delay` — *default `0.0`*  
-  Hold each newly arrived chunk this long before scanning it. Flying somewhere new delivers chunks faster than they can be checked, and the queue starts dropping the oldest ones before they are ever looked at. A short delay lets the backlog clear first, so nothing is thrown away unscanned. 0 scans as fast as it can.
-- `scan-zone-size` — *default `1`*  
-  Group chunks into zones this many across before deciding anything. 1 keeps every chunk separate, which is the most precise. Higher merges neighbours into one find, so a base spread over several chunks reports once instead of lighting up a whole grid. 6 is the widest, which covers a large base without swallowing unrelated ground.
-- `custom-thresholds` — *default `false`*  
-  Set each threshold by hand instead of letting the sensitivity slider work them out. Leave this off unless you want to fine-tune one particular detection.
-- `types-preset` — *default `TypePreset.Custom`*  
-  Quick way to pick what counts as suspicious. All = every type below. Growables = only plants that overgrow when a chunk stays loaded. Containers = storage and player-placed blocks. Custom = use the individual tickboxes.
-- `scan-rate` — *default `4`*  
-  How many newly loaded chunks to analyse each tick. Lower this if the game stutters while flying or after an RTP; raise it to find things sooner.
-- `kelp` — *default `true`, hidden until enabled*  
-  Flag chunks with lots of kelp — usually an underwater kelp farm.
-- `kelp-at-full-height` — *default `true`, hidden until enabled*  
-  Flag kelp only when its columns have grown all the way to the ocean surface. Wild ocean kelp sits at random heights; a chunk kept loaded by a nearby base grows it all to max over time. The exception-amount is how many columns are allowed to still be short.
-- `kelp-surface-y` — *default `62`, hidden until enabled*  
-  Y a kelp column's top must reach to count as grown-to-max (ocean surface is 62).
-- `natural-tolerance` — *default `2`*  
-  Extra tolerance (added on top of sensitivity) for naturally-occurring types (kelp, bamboo, vines, cave growth, amethyst, etc.) so wild growth isn't flagged. Global like sensitivity, applied per-type at flag time: an excepted type won't trip a chunk on its own, but any OTHER type over its threshold still will (e.g. tolerable bamboo + a real kelp farm still flags on kelp).
-- `vines` — *default `true`, hidden until enabled*  
-  Flag chunks with long vine growth — often a hidden vine/XP farm.
-- `cocoa` — *default `true`, hidden until enabled*  
-  Flag chunks with many cocoa pods — a cocoa bean farm.
-- `cave-vines` — *default `true`, hidden until enabled*  
-  Flag chunks with lots of glow-berry cave vines — a cave-vine farm.
-- `amethyst` — *default `true`, hidden until enabled*  
-  Flag chunks with lots of amethyst — someone farming a geode.
-- `rotated-deepslate` — *default `true`, hidden until enabled*  
-  Deepslate placed on a horizontal axis — natural deepslate is always vertical, so this means someone placed it.
-- `bamboo` — *default `true`, hidden until enabled*  
-  Flag chunks with tall/dense bamboo — a bamboo farm.
-- `bee-nest` — *default `true`, hidden until enabled*  
-  Flag chunks with several bee nests/hives grouped together — a bee/honey farm.
-- `dripstone` — *default `true`, hidden until enabled*  
-  Pointed dripstone / dripstone blocks — dripstone farms.
-- `sculk` — *default `true`, hidden until enabled*  
-  Sculk sensors/catalysts/shriekers — deep-dark harvesting or XP setups.
-- `sugar-cane` — *default `true`, hidden until enabled*  
-  Flag chunks with lots of sugar cane — a sugar-cane farm.
-- `containers` — *default `true`, hidden until enabled*  
-  Chests/barrels/shulkers/furnaces packed into a chunk (storage density).
-- `obsidian` — *default `false`, hidden until enabled*  
-  Obsidian (bases/anchors/portals).
-- `moss` — *default `true`, hidden until enabled*  
-  Moss blocks/carpet (lush-cave harvest / bonemeal farms).
-- `azalea` — *default `true`, hidden until enabled*  
-  Azalea / flowering azalea (lush caves above ground = base garden).
-- `glow-lichen` — *default `false`, hidden until enabled*  
-  Flag chunks with lots of glow lichen — harvested lush caves / a base garden.
-- `spore-blossom` — *default `true`, hidden until enabled*  
-  Flag chunks with spore blossoms — a decorated lush-cave base above ground.
-- `big-dripleaf` — *default `true`, hidden until enabled*  
-  Flag chunks with big dripleaf plants — a lush-cave farm/base.
-- `glow-ink` — *default `true`, hidden until enabled*  
-  Dropped glow ink sacs piling up (glow squid farm).
-- `egg` — *default `true`, hidden until enabled*  
-  Dropped eggs of any colour (chicken farm) - uses half the sensitivity (stronger signal).
-- `turtle-scute` — *default `true`, hidden until enabled*  
-  Dropped turtle scutes (turtle farm).
-- `armadillo-scute` — *default `true`, hidden until enabled*  
-  Dropped armadillo scutes (armadillo farm).
-- `goat-horn` — *default `true`, hidden until enabled*  
-  Dropped goat horns (goat horn farm) - uses half the sensitivity, because a wild goat rarely loses one.
-- `cactus` — *default `true`, hidden until enabled*  
-  Cactus grown to full height — like sugar cane, it only stacks up when the chunk stays loaded, so tall cactus means someone is active nearby.
-- `sweet-berries` — *default `true`, hidden until enabled*  
-  Flag chunks where sweet-berry bushes have overgrown from long player presence.
-- `sensitivity` — *default `6`*  
-  How many separate detections a place needs before it gets flagged, out of 20. 1 means a single hit is enough — noisy but misses nothing. 10 means it wants ten before it says anything. This is the only number most people need to touch.
-- `covered-holes` — *default `false`*  
-  Count plugged-up shafts as one of the signals for a suspicious chunk. This is a lighter, chunk-level version of hole-finder++ — that module marks each hole exactly, this one just adds them to the evidence here. Both can run at once.
-- `range` — *default `8`*  
-  How far out to look for and show flagged chunks, measured in chunks around you. 0 = only the chunk you stand in, 8 = a 17x17 chunk area. Bigger = see more but heavier.
-- `chat` — *default `false`*  
-  Print a chat message when a new chunk is flagged.
-
-**Player Traces**
-
-- `active-chunk` — *default `false`*  
-  Flag chunks somebody else is holding open. A chunk read from disk takes real time to hand over; one already in memory for a player comes back almost instantly, so a run of instant arrivals means someone is keeping it live. Available on its own as active-chunk-detector++, which also compares each chunk against how you left it and gives you far more detail. Your own pearls and teleports, and ground you only just left, are put down to you.
-- `instant-threshold` — *default `3`, hidden until enabled*  
-  A chunk arriving within this many milliseconds of the one before counts as instant.
-- `instant-run` — *default `20`, hidden until enabled*  
-  How many instant arrivals in a row before the chunk is flagged.
-- `trace-color` — *default `rgba(90, 0, 160, 90)`, hidden until enabled*  
-  Colour used for chunks flagged this way.
-
-**Indirect (packet-based)**
-
-- `long-loaded-chunks` — *default `false`*  
-  Flag chunks players have spent a long time near, from the game's own per-chunk clock. Works in singleplayer and worlds you host; other servers never send this clock, so there it stays quiet.
-- `inhabited-minutes` — *default `180`, hidden until enabled*  
-  Minimum inhabited minutes to flag a chunk (180 = three hours).
-- `weighted-scoring` — *default `false`*  
-  Weighted scoring on top of the counts: vine length, amethyst cluster size and full beehives combined into one score.
-- `weighted-min-score` — *default `6`, hidden until enabled*  
-  Combined scanner score to flag a chunk.
-- `min-column-height` — *default `25`, hidden until enabled*  
-  A vine/cave-vine/bamboo/sugar-cane/kelp column grown at least this tall flags the chunk. Runs alongside the per-type counts.
-- `extreme-column-height` — *default `100`, hidden until enabled*  
-  A column this long is 'extreme' overgrowth — the chunk is drawn in the extreme colour instead.
-- `overgrowth-score` — *default `true`*  
-  Also flag on a weighted overgrowth score (vines x0.5 + dripstone x0.75), not just column length or per-type counts.
-- `base-lock` — *default `true`*  
-  A chunk flagged this many times gets locked as a confirmed base and stays highlighted (in the locked colour) even if the growth stops matching.
-- `lock-after` — *default `3`, hidden until enabled*  
-  Times a chunk must be flagged before it locks as a base.
-- `amethyst-from-packets` — *default `false`*  
-  Also catch amethyst from live block-update packets, which reveals it even in chunks you never fully scan.
-- `amethyst-packet-threshold` — *default `4`, hidden until enabled*  
-  How many amethyst block-updates in a chunk before it flags.
-- `score-unseen-chunks` — *default `false`*  
-  Also score chunks from entity-spawn / sound / chunk-load packets, so a chunk can be flagged even when you can't see its blocks. Runs alongside the block counting.
-- `entity-score` — *default `2`, hidden until enabled*  
-  Points added per entity-spawn packet.
-- `sound-score` — *default `1`, hidden until enabled*  
-  Points added per sound packet.
-- `score-decay-ticks` — *default `200`, hidden until enabled*  
-  How often scores drop by 1 (0 = never).
-- `only-unseen-chunks` — *default `true`, hidden until enabled*  
-  Only score chunks that aren't loaded on your client. The point of indirect detection is finding activity you can't see, so chunks already rendering around you are skipped.
-- `indirect-beam` — *default `true`, hidden until enabled*  
-  Draw a vertical beam on chunks flagged this way, so you can spot them from a distance.
-- `indirect-floor` — *default `false`, hidden until enabled*  
-  Shade the whole chunk footprint on chunks flagged this way.
-- `indirect-beam-color` — *default `rgba(255, 130, 0, 180)`, hidden until enabled*  
-  Colour of the beam.
-- `indirect-floor-color` — *default `rgba(255, 130, 0, 45)`, hidden until enabled*  
-  Colour of the chunk shading.
-- `flag-score` — *default `10`, hidden until enabled*  
-  Score a chunk needs before it's flagged this way.
-
-**Amethyst**
-
-- `amethyst-min-clusters` — *default `8`, hidden until enabled*  
-  How many amethyst blocks a chunk needs to flag on amethyst (used instead of the global sensitivity for this one type).
-- `amethyst-include-budding` — *default `true`, hidden until enabled*  
-  Count budding amethyst (the block that grows the crystals).
-- `amethyst-include-block` — *default `false`, hidden until enabled*  
-  Count plain amethyst blocks too (noisier — geodes are full of them).
-- `amethyst-grown-only` — *default `false`, hidden until enabled*  
-  Only count fully-grown clusters, ignoring the small/medium/large buds.
-- `amethyst-require-deep` — *default `false`, hidden until enabled*  
-  Only count amethyst below a Y line (surface geodes are natural; deep ones are usually farmed).
-- `amethyst-max-y` — *default `0`, hidden until enabled*  
-  Only count amethyst at or below this Y.
-- `whole-geode-scan` — *default `false`*  
-  Group connected amethyst into whole geodes instead of only counting blocks. Uses the same scanner as geode-finder++, so a chunk flags on the size of the geode in it rather than on how much amethyst happens to be scattered about.
-- `geode-threshold` — *default `12`, hidden until enabled*  
-  How many connected amethyst blocks make a geode worth flagging the chunk for.
-
-**Render**
-
-- `box-y` — *default `63`*  
-  Height to draw the chunk box at. Defaults to sea level so boxes sit where you can actually see them.
-- `shape-mode` — *default `ShapeMode.Both`*  
-  How the boxes are drawn: outline only, filled sides only, or both.
-- `fill-color` — *default `rgba(255, 200, 0, 40)`*  
-  The colour of the filled/shaded part of the box.
-- `tracers` — *default `false`*  
-  Draw a line from you to each flagged chunk.
-- `amethyst-color` — *default `rgba(190, 120, 255, 90)`*  
-  Colour used for chunks flagged because of amethyst, so a geode being farmed stands out from the other finds.
-- `extreme-color` — *default `rgba(255, 40, 40, 200)`, hidden until enabled*  
-  Colour for chunks with extreme overgrowth.
-- `locked-color` — *default `rgba(255, 0, 255, 200)`, hidden until enabled*  
-  Colour for chunks locked as confirmed bases.
-- `line-color` — *default `rgba(255, 200, 0, 220)`*  
-  The colour of the box outline.
-
-**Sus finder**
-
-- `main-finder` — *default `true`*  
-  Run the main finder, everything in the groups above. Untick it to run only the sus finder and better sus chunk below.
-- `sus-finder` — *default `false`*  
-  Also run the sus finder: it flags chunks where kelp, vines, bamboo, cocoa, bee nests or amethyst have grown, reading the server's light data to tell grown geodes from fresh ones, and can mark mined-out geode clusters. Runs alongside the main finder.
-- `sus-method` — *default `OsMethod.Classic`, hidden until enabled*  
-  Classic uses the growth signs below; Glow scan reads amethyst and the server's light data only.
-- `sus-spread-radius` — *default `5`, hidden until enabled*  
-  Simulation distance of the server, in chunks: how far from you plants keep growing. Chunks further out than this can only have grown while a player was near them.
-- `sus-packet-sensitivity` — *default `6`, hidden until enabled*  
-  How many signs a chunk needs before it is flagged.
-- `sus-chunk-color` — *default `rgba(255, 4, 4, 96)`, hidden until enabled*  
-  Colour of flagged chunks.
-- `sus-tracers` — *default `true`, hidden until enabled*  
-  Draw lines to flagged areas.
-- `sus-detect-mined-clusters` — *default `false`, hidden until enabled*  
-  Also mark geodes that have been mined out (budding amethyst left behind with the clusters gone).
-- `sus-mined-color` — *default `rgba(166, 77, 255, 96)`, hidden until enabled*  
-  Colour of mined-out geodes.
-- `sus-growth-kelp` — *default `true`, hidden until enabled*  
-  Count fully grown kelp. Classic method only.
-- `sus-growth-cave-vines` — *default `true`, hidden until enabled*  
-  Count grown cave vines. Classic method only.
-- `sus-growth-vines` — *default `true`, hidden until enabled*  
-  Count grown vines. Classic method only.
-- `sus-growth-bamboo` — *default `true`, hidden until enabled*  
-  Count grown bamboo. Classic method only.
-- `sus-growth-cocoa` — *default `true`, hidden until enabled*  
-  Count ripe cocoa. Classic method only.
-- `sus-growth-bee-nests` — *default `true`, hidden until enabled*  
-  Count bee nests full of honey. Classic method only.
-
-**Better sus chunk**
-
-- `better-sus-chunk` — *default `false`*  
-  Also run better sus chunk: it works the other way round, marking the chunks where growth is not overdue, so someone has been near them recently. Runs alongside the main finder.
-- `better-sim-distance` — *default `4`, hidden until enabled*  
-  Simulation distance of the server, in chunks.
-- `better-chunk-color` — *default `rgba(255, 0, 0, 255)`, hidden until enabled*  
-  Colour of marked chunks.
-- `better-min-flag` — *default `40`, hidden until enabled*  
-  How much evidence a chunk needs before it is marked.
-- `better-hole-filter` — *default `false`, hidden until enabled*  
-  Skip lone marked chunks with no marked chunk within the hole distance.
-- `better-hole-distance` — *default `2`, hidden until enabled*  
-  How far, in chunks, the hole filter looks for a neighbour.
-- `better-custom-evidence` — *default `false`, hidden until enabled*  
-  Pick which kinds of growth count as evidence, instead of all of them.
-- `better-count-kelp` — *default `true`, hidden until enabled*  
-  Count kelp as evidence.
-- `better-count-cave-vines` — *default `true`, hidden until enabled*  
-  Count cave vines as evidence.
-- `better-count-weeping-vines` — *default `true`, hidden until enabled*  
-  Count weeping vines as evidence.
-- `better-count-bamboo` — *default `true`, hidden until enabled*  
-  Count bamboo as evidence.
-- `better-count-sugar-cane` — *default `true`, hidden until enabled*  
-  Count sugar cane as evidence.
-- `better-count-cactus` — *default `true`, hidden until enabled*  
-  Count cactus as evidence.
-- `better-count-cocoa` — *default `true`, hidden until enabled*  
-  Count cocoa as evidence.
-- `better-count-sweet-berries` — *default `true`, hidden until enabled*  
-  Count sweet berries as evidence.
-- `better-count-nether-wart` — *default `true`, hidden until enabled*  
-  Count nether wart as evidence.
-- `better-count-crops` — *default `true`, hidden until enabled*  
-  Count crops as evidence.
-- `better-count-stems` — *default `true`, hidden until enabled*  
-  Count stems as evidence.
-- `better-count-amethyst` — *default `true`, hidden until enabled*  
-  Count amethyst as evidence.
-- `better-count-vines` — *default `true`, hidden until enabled*  
-  Count vines as evidence.
-- `better-count-leaves` — *default `true`, hidden until enabled*  
-  Count leaves as evidence.
-- `better-count-grass-dirt` — *default `true`, hidden until enabled*  
-  Count grass & dirt as evidence.
-- `better-count-propagules` — *default `true`, hidden until enabled*  
-  Count mangrove propagules as evidence.
-- `better-count-eyeblossoms` — *default `true`, hidden until enabled*  
-  Count eyeblossoms as evidence.
-- `better-count-snow` — *default `true`, hidden until enabled*  
-  Count snow as evidence.
-- `better-count-ice` — *default `true`, hidden until enabled*  
-  Count ice as evidence.
 
 
 ### tunnel-finder++
@@ -3569,55 +3687,6 @@ Auto-tool + auto-mount (and more) in one module.
   Wait 2 ticks before each switch, like a player would.
 
 
-### chunk-reloader++
-
-Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload, or relogs when you go below a height.
-
-**Modes** — Command_Sequence, Relog_At_Y
-
-**General**
-
-- `method` — *default `Method.Command_Sequence`*  
-  Command sequence runs the commands below to force a chunk reload. Relog at Y is an auto relog: it stays on and relogs once each time you go below a height in the overworld, so the server sends you the chunks again. The command and timing settings only apply to Command sequence.
-- `auto-disable` — *default `true`*  
-  Automatically disable the module after the command sequence completes.
-- `client-reload` — *default `false`*  
-  Also force the client to redraw all chunks locally when the sequence finishes (or immediately, if the command sequence is off).
-- `command-sequence` — *default `true`*  
-  Run the server command sequence below (delhome -> sethome -> rtp -> home) to force a real chunk reload.
-- `chat` — *default `true`*  
-  Show progress messages in chat.
-- `loop` — *default `false`, hidden until enabled*  
-  Continuously loop the command sequence while active.
-
-**Commands**
-
-- `command-1` — *default `"delhome 1"`*  
-  First command.
-- `command-2` — *default `"sethome 1"`*  
-  Second command.
-- `command-3` — *default `"rtp"`*  
-  Third command.
-- `command-4` — *default `"home 1"`*  
-  Fourth command.
-
-**Timing**
-
-- `delay-ticks` — *default `15`*  
-  Base delay between commands (20 ticks = 1s).
-- `random-jitter` — *default `5`*  
-  Random extra ticks added to each delay.
-- `loop-cooldown` — *default `40`, hidden until enabled*  
-  Extra delay before restarting when looping.
-
-**Relog at Y**
-
-- `relog-y-level` — *default `0`, hidden until enabled*  
-  Relog when you go below this height. You have to have been at least 4 blocks above it for two seconds first, so it fires once per trip down.
-- `relog-delay` — *default `3`, hidden until enabled*  
-  Seconds to wait on the server list before joining back.
-
-
 ### home-utils++
 
 Save/goto named coordinate homes; optional auto-walk, and a key that copies the coordinates you look at.
@@ -3813,57 +3882,6 @@ Extends attack range with selectable targeting. Rejected by strict server anti-c
   Ticks between auto-attacks (lower = faster).
 - `players-only` — *default `false`*  
   Only target players.
-
-
-### render-method++
-
-Forces chunks to reload so terrain the server sent but your client never drew shows up.
-
-**General**
-
-- `manual` — *default `false`*  
-  While this module is on, hold render distance at 'low-distance'. Turn the module off to restore.
-- `y-drop` — *default `false`*  
-  Snap render distance down to 'low-distance' when you go below 'trigger-y', and restore your original when you come back above it.
-- `auto-refresh` — *default `true`*  
-  Each time you cross below 'trigger-y', briefly drop then restore render distance to force nearby chunks to reload.
-- `krypton-light-finder` — *default `false`*  
-  Turn Krypton's light-finder on while active (only works if the Krypton mod is installed).
-- `second-line` — *default `true`*  
-  Refresh again at a deeper height. One pass near the surface and another further down catches things the first crossing was too high to reach.
-- `second-y` — *default `-45`, hidden until enabled*  
-  The deeper height. Same rule: it fires on the way down only.
-- `catch-teleports` — *default `true`*  
-  Also fire when you arrive below a line without having walked through it — an ender pearl, or the server moving you. Those skip the crossing entirely, so without this a pearl straight down never refreshes.
-- `trigger-y` — *default `-4`*  
-  The height that triggers a refresh. It fires the moment you cross it going down — you do not have to stay there, and it will fire again next time you come back down through it.
-- `low-distance` — *default `2`*  
-  The reduced render distance (in chunks) used by the methods above.
-- `refresh-ticks` — *default `20`, hidden until enabled*  
-  How many ticks auto-refresh stays collapsed before restoring.
-- `expand-delay` — *default `0`, hidden until enabled*  
-  Ticks y-drop waits before restoring after you go back above trigger-y.
-- `fire-cooldown` — *default `3.0`*  
-  The least time allowed between two refreshes, in seconds. Bobbing up and down across a line, or crossing both lines close together, would otherwise fire it over and over.
-- `verify-after` — *default `10.0`*  
-  This long after a refresh, check the render distance is back where it was before that refresh and put it back if it is not. Only the first refresh in that time is checked — it is the one that saw your real setting; any that fire after it within the same stretch would only remember the lowered value.
-
-**Visualiser**
-
-- `visualise` — *default `false`*  
-  Shade the ground this module has forced through, anchored to the spot where it last ran rather than following you. Lets you see exactly what you've covered. Off by default.
-- `area-chunks` — *default `8`, hidden until enabled*  
-  How far the shading reaches from that spot, in chunks. Match it to your render distance to see the real coverage.
-- `shade-y` — *default `63`, hidden until enabled*  
-  Height to draw the shading at. Sea level by default so it sits where you can see it.
-- `chunk-grid` — *default `false`, hidden until enabled*  
-  Draw the individual chunk squares instead of one solid block of shading.
-- `mark-centre` — *default `true`, hidden until enabled*  
-  Mark the chunk the coverage is measured from.
-- `area-color` — *default `new meteordevelopment.meteorclient.utils.render.color.SettingColor(0, 200, 255, 35)`, hidden until enabled*  
-  Colour of the shaded area.
-- `centre-color` — *default `new meteordevelopment.meteorclient.utils.render.color.SettingColor(255, 255, 0, 220)`, hidden until enabled*  
-  Colour of the centre marker.
 
 
 ### schematic-builder++
@@ -4167,28 +4185,6 @@ Flamethrower / liquid-fill world helpers.
   Place your held bucket liquid at the crosshair.
 
 
-### y-level-spoof++
-
-RISKY: Tries to fake your height to the server without moving you. Most anti-cheats will catch this.
-
-**Modes** — Burst, Constant
-
-**Modes** — Fixed, Oscillate, Jitter, Descend
-
-**General**
-
-- `timing` — *default `Mode.Burst`*  
-  Burst = flicker once then turn off. Constant = keep spoofing until you toggle it off.
-- `pattern` — *default `Pattern.Fixed`*  
-  How the fake Y is chosen: a fixed value, an oscillating wave, random jitter, or a smooth descent.
-- `y-level` — *default `-10`, hidden until enabled*  
-  Target Y level (Fixed/Oscillate/Jitter). Goes to the world floor and below.
-- `spread` — *default `3`, hidden until enabled*  
-  Oscillate: wave amplitude. Jitter: max random offset. Descend: blocks dropped per tick.
-- `packets` — *default `1`, hidden until enabled*  
-  Burst mode: how many spoofed packets to send before disabling.
-
-
 ## Misc
 
 Everything else: rendering, chat, HUD, timing and utilities.
@@ -4318,7 +4314,7 @@ Small client-side tweaks that make other modules look more legitimate to anti-ch
 **Timing**
 
 - `macro-timing-jitter` — *default `true`*  
-  Vary the fixed delays of command macros (chunk-reloader++, anti-afk++) by up to a fifth either way, so they don't run like clockwork.
+  Vary the fixed delays of command macros (chunk reload in anti-anti-esp++, anti-afk++) by up to a fifth either way, so they don't run like clockwork.
 
 **Translation guard**
 

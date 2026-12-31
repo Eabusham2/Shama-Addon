@@ -32,6 +32,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.ChunkSectionPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.world.LightType;
 import net.minecraft.world.chunk.ChunkNibbleArray;
 import net.minecraft.world.chunk.ChunkSection;
@@ -41,6 +42,7 @@ import net.minecraft.world.chunk.light.ChunkLightingView;
 import shama.addon.modules.Performance;
 import shama.addon.util.Geodes.LevelUtil;
 import shama.addon.modules.Performance.PerformanceBudget;
+import shama.addon.util.SelfActivity;
 
 /** Block-entity leak tracking, used by anti-anti-esp++ leak ESP: every block entity the server lets slip (chunk data, updates, block events, sounds) and hidden blocks given away by their light. */
 public final class Leaks {
@@ -54,6 +56,9 @@ public final class Leaks {
         private static final AtomicInteger GENERATION = new AtomicInteger();
         private static final AtomicIntegerArray COUNTS = new AtomicIntegerArray(BlockEntityLeakTracker.Source.values().length);
         private static volatile boolean recordAdditions;
+        /** Where a block was just broken, which the server announces separately from the block changing. */
+        private static final Map<BlockPos, Long> BROKEN = new ConcurrentHashMap<>();
+        private static final int BLOCK_BROKEN = 2001;
 
         private BlockEntityLeakTracker() {
         }
@@ -71,6 +76,12 @@ public final class Leaks {
             return entry != null && entry.real();
         }
 
+        /** True when the block here was broken a moment ago, by you or by somebody near, rather than hidden. */
+        public static boolean brokenHere(BlockPos pos) {
+            Long at = BROKEN.get(pos);
+            return at != null && System.currentTimeMillis() - at < 3000L || SelfActivity.INSTANCE.brokenByMe(pos.getX(), pos.getY(), pos.getZ());
+        }
+
         public static int count(BlockEntityLeakTracker.Source source) {
             return COUNTS.get(source.ordinal());
         }
@@ -78,6 +89,8 @@ public final class Leaks {
         public static void clear() {
             FOUND.clear();
             ADDED.clear();
+            BROKEN.clear();
+            LIGHT_HINTS.clear();
 
             for (int i = 0; i < COUNTS.length(); i++) {
                 COUNTS.set(i, 0);
@@ -120,6 +133,10 @@ public final class Leaks {
                     hint(event.getPos(), event.getBlock(), BlockEntityLeakTracker.Source.EVENT);
                 }
             } else if (packet instanceof WorldEventS2CPacket eventx) {
+                if (eventx.getEventId() == BLOCK_BROKEN) {
+                    if (BROKEN.size() > 2000) BROKEN.clear();
+                    BROKEN.put(eventx.getPos().toImmutable(), System.currentTimeMillis());
+                }
                 Block block = eventBlock(eventx.getEventId());
                 if (block != null && !eventx.isGlobal()) {
                     hint(eventx.getPos(), block, BlockEntityLeakTracker.Source.EVENT);
@@ -167,13 +184,36 @@ public final class Leaks {
 
         private static void dropRevealedHint(BlockPos pos, BlockState state) {
             BlockEntityLeakTracker.Entry old = FOUND.get(pos);
-            if (old != null && !old.real()) {
+            if (old != null && old.real()) {
+                // broken for real, so stop showing it
+                if (!(state.getBlock() instanceof BlockEntityProvider) && brokenHere(pos) && FOUND.remove(pos, old)) {
+                    GENERATION.incrementAndGet();
+                }
+            } else if (old != null) {
                 if (!state.isAir() && !state.isOf(Blocks.STONE) && !state.isOf(Blocks.DEEPSLATE) && !(state.getBlock() instanceof BlockEntityProvider)) {
                     if (FOUND.remove(pos, old)) {
                         GENERATION.incrementAndGet();
                     }
                 }
             }
+        }
+
+        /** Chunk -> the light hints found in it last time, so ones that stop holding up are dropped. */
+        private static final Map<Long, LongArrayList> LIGHT_HINTS = new ConcurrentHashMap<>();
+
+        static void lightHints(long chunk, LongArrayList now) {
+            LongArrayList before = now.isEmpty() ? LIGHT_HINTS.remove(chunk) : LIGHT_HINTS.put(chunk, now);
+            boolean dropped = false;
+            if (before != null) {
+                for (int i = 0; i < before.size(); i++) {
+                    if (now.contains(before.getLong(i))) continue;
+                    BlockPos pos = BlockPos.fromLong(before.getLong(i));
+                    BlockEntityLeakTracker.Entry old = FOUND.get(pos);
+                    if (old != null && old.source() == Source.LIGHT) dropped |= FOUND.remove(pos, old);
+                }
+            }
+            if (dropped) GENERATION.incrementAndGet();
+            for (int i = 0; i < now.size(); i++) hint(BlockPos.fromLong(now.getLong(i)), Blocks.AIR, Source.LIGHT);
         }
 
         private static void hintAt(double x, double y, double z, Block block) {
@@ -353,9 +393,7 @@ public final class Leaks {
                     }
                 }
 
-                for (int ix = 0; ix < found.size(); ix++) {
-                    BlockEntityLeakTracker.hint(BlockPos.fromLong(found.getLong(ix)), Blocks.AIR, BlockEntityLeakTracker.Source.LIGHT);
-                }
+                BlockEntityLeakTracker.lightHints(ChunkPos.toLong(chunkX, chunkZ), found);
             }
         }
 
@@ -366,10 +404,13 @@ public final class Leaks {
                         BlockState state = section.getBlockState(x, y, z);
                         int inside = data.get(x, y, z);
                         if (state.getOpacity() >= 15) {
+                            // light fades with every block, so the brightest spot is the hidden light itself;
+                            // the lit rock around it is only what it shines on
                             if (inside >= 2 && inside > state.getLuminance()) {
-                                found.add(BlockPos.asLong(baseX + x, baseY + y, baseZ + z));
+                                BlockPos pos = new BlockPos(baseX + x, baseY + y, baseZ + z);
+                                if (brightest(level, pos, inside)) found.add(pos.asLong());
                             }
-                        } else if (state.isAir() && inside <= 12 && brightestInside(data, x, y, z) - inside >= 3) {
+                        } else if (state.isAir() && inside <= 12 && brightestAir(section, data, x, y, z) - inside >= DARK_GAP) {
                             BlockPos pos = new BlockPos(baseX + x, baseY + y, baseZ + z);
                             if (!nextToGeode(level, pos)) {
                                 found.add(pos.asLong());
@@ -380,32 +421,20 @@ public final class Leaks {
             }
         }
 
-        private static int brightestInside(ChunkNibbleArray data, int x, int y, int z) {
+        private static boolean brightest(ClientWorld level, BlockPos pos, int inside) {
+            for (Direction d : Direction.values()) {
+                if (level.getLightLevel(LightType.BLOCK, pos.offset(d)) >= inside) return false;
+            }
+            return true;
+        }
+
+        /** The brightest open neighbour. Two touching air blocks never differ by more than one; slabs, stairs and the like do. */
+        private static int brightestAir(ChunkSection section, ChunkNibbleArray data, int x, int y, int z) {
             int best = 0;
-            if (x > 0) {
-                best = Math.max(best, data.get(x - 1, y, z));
+            for (Direction d : Direction.values()) {
+                int nx = x + d.getOffsetX(), ny = y + d.getOffsetY(), nz = z + d.getOffsetZ();
+                if (((nx | ny | nz) & ~15) == 0 && section.getBlockState(nx, ny, nz).isAir()) best = Math.max(best, data.get(nx, ny, nz));
             }
-
-            if (x < 15) {
-                best = Math.max(best, data.get(x + 1, y, z));
-            }
-
-            if (y > 0) {
-                best = Math.max(best, data.get(x, y - 1, z));
-            }
-
-            if (y < 15) {
-                best = Math.max(best, data.get(x, y + 1, z));
-            }
-
-            if (z > 0) {
-                best = Math.max(best, data.get(x, y, z - 1));
-            }
-
-            if (z < 15) {
-                best = Math.max(best, data.get(x, y, z + 1));
-            }
-
             return best;
         }
 

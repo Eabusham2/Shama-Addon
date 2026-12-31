@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <b>104 modules for Meteor Client</b>, built around finding what other people have hidden —<br>
+  <b>98 modules for Meteor Client</b>, built around finding what other people have hidden —<br>
   bases, stashes, farms and players — with a full set of combat, movement and utility modules alongside.
 </p>
 
@@ -38,15 +38,15 @@ published unless the build passes, so a broken commit cannot become a download.
 
 | Category | Modules | What it covers |
 |---|---:|---|
-| [Finding bases, stashes & players](#finding-bases-stashes--players) | 35 | Bases, stashes, farms and players — found from chunk data, packets, sounds, block patterns and timing. |
+| [Finding bases, stashes & players](#finding-bases-stashes--players) | 32 | Bases, stashes, farms and players — found from chunk data, packets, sounds, block patterns and timing. |
 | [Combat](#combat) | 15 | Crystals, bows, auras and self-defence. |
 | [Movement](#movement) | 15 | Flight, elytra, freecam, Baritone travel, following a teammate and movement helpers. |
-| [Player](#player) | 18 | Mining, inventory and interaction with the world. |
+| [Player](#player) | 15 | Mining, inventory and interaction with the world. |
 | [Misc](#misc) | 21 | Rendering, chat, HUD, timing and utilities. |
-| **Total** | **104** | |
+| **Total** | **98** | |
 
 Every module has settings, and every setting explains itself when you hover over it in-game.
-➡ **[MODULES.md](MODULES.md)** is the full write-up: all 104 modules, every setting, its
+➡ **[MODULES.md](MODULES.md)** is the full write-up: all 98 modules, every setting, its
 default, and every mode.
 
 ### What "(risky)" means
@@ -62,8 +62,8 @@ what the server already sent you.
 
 ## Worth starting with
 
-- **anti-anti-esp++** — Reads the channels a server cannot fake — block entities, particles, sounds — and keeps only what lands where your client shows plain stone.
-- **active-chunk-detector++** — Tells a chunk somebody is holding open from one nobody has touched, by reading the parts of its state that only move while a player is near.
+- **anti-anti-esp++** — Listens to what a server cannot fake, block entities, particles and sounds, and keeps only what lands where your client shows plain rock.
+- **active-chunk-detector++** — Marks chunks somebody else is keeping alive right now, from what still moves and changes beyond your own reach.
 - **anomaly-scan++** — Learns what ordinary ground looks like on your server, then flags what does not match. Finds builds made from plain terrain that block lists never catch.
 - **find-log++** — Every find from every detection module in one list with coordinates, sorted by distance or by when it happened.
 - **search-map++** — Remembers the ground you have already swept and points you at what you have not.
@@ -77,24 +77,22 @@ what the server already sent you.
 *Bases, stashes, farms and players — found from chunk data, packets, sounds, block patterns and timing.*
 
 <details>
-<summary><b>35 modules</b> — click to expand</summary>
+<summary><b>32 modules</b> — click to expand</summary>
 
-- **active-chunk-detector++** — Tells a chunk somebody is holding open from one nobody has touched, by reading the parts of its state that only move while a player is near it.
+- **active-chunk-detector++** — Marks chunks somebody else is keeping alive right now: blocks changing and mobs walking further out than your own reach, and chunks that were already open when you came near. Also boxes the 512x512 regions they are busy in. Marks wear off when the activity stops.
 - **anomaly-scan++** — Learns what ordinary ground looks like on this server, then flags the chunks that do not match — finds builds made from plain terrain that block lists never catch.
-- **anti-anti-esp++** — Recovers blocks the server left out of your chunk data. It listens to the messages that carry a real position — block entities, particles, sounds, live block changes — and keeps only the ones landing where your client shows plain stone, which is the server contradicting itself. Also has leak ESP and a storage ESP bypass.
+- **anti-anti-esp++** — Recovers blocks the server left out of your chunk data, by keeping what it names in a place your client shows as plain rock. Also has leak ESP, a storage ESP bypass and a block entity finder for stashes. Force data makes the server send the ground again: a render refresh as you drop past a height, a chunk reload by commands or relog, and a height spoof (risky).
 - **base-detector++** — Flags chunks emitting heavy particle activity (working bases).
-- **block-entity-debug++** — Finds chests, hoppers, spawners and other containers below a set height — a stash finder.
 - **break-indicators++** — Boxes blocks being broken, shrinking with progress.
-- **chunk-finder++** — Base/stash chunk finder with selectable detection methods (geology, entities, growth, velocity). Also has a chunk scanner (marks patched shafts and out-of-place stacks, and with the world seed rebuilds what each chunk should look like and marks what differs), alongside those methods or on its own.
+- **chunk-finder++** — Finds chunks somebody has been at: bases, stashes, overgrown farms and ground that was lived on. Pick from geology, entities, growth, storage and more. It also flags plants and blocks piled up far past natural amounts, chunks that changed while you were away, and plants that have nearly all finished growing. The sus finder, better sus chunk and the chunk scanner run alongside or on their own; with the world seed, the scanner rebuilds what each chunk should look like and marks what differs.
 - **chunk-loader++** — Keeps the server sending you chunks instead of letting them settle. Safe methods ask politely; the risky ones claim a position you aren't at and load far more ground.
 - **deep-activity++** — Everything block-update based, each its own tick: hidden chunk activity below a Y line, raw update positions anywhere, and mining-rate / tunnel alerts.
 - **find-log++** — Collects every find from every detection module into one list with coordinates, sorted by distance or by when it happened.
-- **geode-finder++** — Marks amethyst so you can tell a farmed geode from an untouched one — colour each crystal by how grown it is, or box the whole geode. Amethyst bypass finds geodes anti-xray hides, from the blocks and the light the server still sends.
+- **geode-finder++** — Marks amethyst so you can tell a farmed geode from an untouched one — colour each crystal by how grown it is, or box the whole geode. Amethyst bypass finds geodes anti-xray hides, from the blocks and the light the server still sends, with one method or all of them at once.
 - **hidden-player-detect++** — Spots players moving around underground where you can't see them, by picking up the traces their movement leaves behind. Player bypass reads light and chunk signals for players hidden from you, with an optional auto-RTP sweep, and anti vanish catches vanished players from the tab list.
 - **hole-finder++** — Finds shafts someone dug and then plugged behind them, and marks the exact block that caps each one. Hole ESP boxes 1x1 and 3x1 shafts, dug tunnels and staircases in the chunks around you.
 - **hopper-debug++** — Finds hoppers and reads the signal strength around them, which gives away sorting systems and hidden storage.
 - **light-debug++** — Everything to do with light in one place: lit blocks and light sources, where mobs can spawn, a base finder (dark-chunks) that flags chunks with any block light deep underground — a lit, carved-out space where the ground should be pitch black — and underground light, which boxes artificially lit blocks below ground, brighter for stronger light.
-- **loaded-region-finder++** — Finds 512x512 regions that have an unusual number of chunks loaded — chunk loaders, big bases and other places the server is working hard.
 - **logout-spots++** — Marks where other players log out.
 - **ocean-monument-finder++** — Detects nearby ocean monuments by spotting guardian entities (their only habitat).
 - **ore-sim++** — Predicts where ores are from the world seed, accurate to vanilla generation. Enter a seed or let it detect one.
@@ -111,7 +109,6 @@ what the server already sent you.
 - **spawner-finder++** — Highlights mob and trial spawners through terrain, at any height.
 - **staff-detector++** — Alerts (popup/chat/sound) when likely staff go online or offline, a DonutSMP staff list panel with an alarm, and a chat line with a watch link when DonutSMP staff go live on YouTube or TikTok. Also has the media base finder: after /rtp it tells you which DonutSMP media are on the goliath you land on.
 - **stronghold-finder++** — Works out where the stronghold is from two ender eye throws and marks the spot.
-- **sus-chunk-finder++** — Finds chunks where plants and blocks have overgrown far past natural amounts — a sign someone has been living or AFKing nearby keeping the area loaded. Not a farm finder. Also has a second sus finder that reads growth and light data, and better sus chunk, which marks chunks someone has been near recently; run them alongside the main finder or on their own.
 - **tunnel-finder++** — Finds long straight tunnels players have dug, including ones far underground you'd never stumble across.
 - **voice-chat-sniffer++** — Highlights the chunk of a deep voice-chat transmitter (passive, no audio).
 
@@ -172,11 +169,10 @@ what the server already sent you.
 *Mining, inventory and interaction with the world.*
 
 <details>
-<summary><b>18 modules</b> — click to expand</summary>
+<summary><b>15 modules</b> — click to expand</summary>
 
 - **auto-sign++** — Copies your first sign's text onto every sign after.
 - **autoer++** — Auto-tool + auto-mount (and more) in one module, with a legit auto tool that only switches hotbar slots like a player and knows DonutSMP shard pickaxes and drills.
-- **chunk-reloader++** — Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload, or relogs once each time you go below a height in the overworld.
 - **home-utils++** — Save/goto named coordinate homes; optional auto-walk, and a coord snapper key that copies the coordinates you look at (or stand on) and can post them to a Discord webhook.
 - **instant-mine++** — Break blocks far faster, with several methods to choose from (speed multiplier, packets, abort, sequenced, or an area nuker). Strength depends on the server.
 - **invisibility++** — Turns you invisible to other players and mobs. How complete the invisibility is depends on the server.
@@ -186,12 +182,10 @@ what the server already sent you.
 - **no-cooldown++** — Removes the attack-swing delay and item cooldowns (like ender pearls) so you can act back-to-back. Strength depends on the server.
 - **portal-inv++** — Access your inventory during portal transit loading.
 - **reach++** — Extends attack range with selectable targeting. Rejected by strict server anti-cheats.
-- **render-method++** — Forces chunks to reload so terrain the server sent but your client never drew shows up.
 - **schematic-builder++** — Builds a litematica schematic through the ordinary placement path — real rotations eased into rather than snapped to, real faces, scaffolding instead of blocks floating on nothing, and a pace that wanders and tires. Can let Baritone do the walking while every block still goes down by hand. Its engine setting also has a layer builder (builds the active Litematica placement layer by layer, buying blocks on the auction house) and an easy place printer. Both need Litematica: without it they show as needing Litematica and cannot be picked.
 - **swing-speed++** — Controls how fast your arm swings — a set speed, a fixed duration, or auto-timed to whatever you're doing (mining a block, attacking, or using any item like fireworks). It can also show your 3D arm holding the item, turn your sword into a CS-style knife (butterfly, karambit or katana) with inspect animations on a key, and swap the swing for a slash, chop, hook, spin, double tap or push.
 - **timer++** — Speeds up or slows down your game clock, with several styles and fine control.
 - **world-extras++** — Flamethrower / liquid-fill world helpers.
-- **y-level-spoof++** — RISKY: Tries to fake your height to the server without moving you. Most anti-cheats will catch this.
 
 </details>
 
@@ -254,7 +248,7 @@ Settings in GUI persist.
 
 For searching the page with a single find:
 
-`active-chunk-detector++, anomaly-scan++, anti-anti-esp++, base-detector++, block-entity-debug++, break-indicators++, chunk-finder++, chunk-loader++, deep-activity++, find-log++, geode-finder++, hidden-player-detect++, hole-finder++, hopper-debug++, light-debug++, loaded-region-finder++, logout-spots++, ocean-monument-finder++, ore-sim++, ore-spotter++, particle-esp++, player-detector++, rare-finder++, region-map++, rtp-finder++, search-map++, signal-scanner++, sound-detector++, spawn-cluster-finder++, spawner-finder++, staff-detector++, stronghold-finder++, sus-chunk-finder++, tunnel-finder++, voice-chat-sniffer++, attribute-swap++, auto-city++, auto-log++, bombaura++, bow-aimbot++, combat-extras++, combat-macros++, crystal-aura++, crystal-optim++, fast-bow++, godmode++, hit-particles++, pvp-bot++, self-defense++, wallbang++, auto-wasp++, click-tp++, elytra-fly++, fast-climb++, flight++, freecam++, jumps++, mirror++, movement-extras++, noclip++, reverse-step++, snap-tap++, speed++, travel++, trident-boost++, auto-sign++, autoer++, chunk-reloader++, home-utils++, instant-mine++, invisibility++, miner++, nbt-adder++, no-break-delay++, no-cooldown++, portal-inv++, reach++, render-method++, schematic-builder++, swing-speed++, timer++, world-extras++, y-level-spoof++, anti-afk++, bang++, block-overlay++, book-bot++, bypass++, camera-tweaks++, chat-extras++, fake-visuals++, force-commands++, hide-chat++, hostile-esp++, item-highlight++, lag-detector++, notifiers++, order-ah-trader++, packet-logger++, performance++, ping-spoofer++, swarm++, time-changer++, trail++`
+`active-chunk-detector++, anomaly-scan++, anti-anti-esp++, base-detector++, break-indicators++, chunk-finder++, chunk-loader++, deep-activity++, find-log++, geode-finder++, hidden-player-detect++, hole-finder++, hopper-debug++, light-debug++, logout-spots++, ocean-monument-finder++, ore-sim++, ore-spotter++, particle-esp++, player-detector++, rare-finder++, region-map++, rtp-finder++, search-map++, signal-scanner++, sound-detector++, spawn-cluster-finder++, spawner-finder++, staff-detector++, stronghold-finder++, tunnel-finder++, voice-chat-sniffer++, attribute-swap++, auto-city++, auto-log++, bombaura++, bow-aimbot++, combat-extras++, combat-macros++, crystal-aura++, crystal-optim++, fast-bow++, godmode++, hit-particles++, pvp-bot++, self-defense++, wallbang++, auto-wasp++, click-tp++, elytra-fly++, fast-climb++, flight++, freecam++, jumps++, mirror++, movement-extras++, noclip++, reverse-step++, snap-tap++, speed++, travel++, trident-boost++, auto-sign++, autoer++, home-utils++, instant-mine++, invisibility++, miner++, nbt-adder++, no-break-delay++, no-cooldown++, portal-inv++, reach++, schematic-builder++, swing-speed++, timer++, world-extras++, anti-afk++, bang++, block-overlay++, book-bot++, bypass++, camera-tweaks++, chat-extras++, fake-visuals++, force-commands++, hide-chat++, hostile-esp++, item-highlight++, lag-detector++, notifiers++, order-ah-trader++, packet-logger++, performance++, ping-spoofer++, swarm++, time-changer++, trail++`
 
 ---
 

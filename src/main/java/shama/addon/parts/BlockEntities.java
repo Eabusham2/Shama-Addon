@@ -1,4 +1,4 @@
-package shama.addon.modules;
+package shama.addon.parts;
 
 import meteordevelopment.meteorclient.events.packets.PacketEvent;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
@@ -11,6 +11,7 @@ import meteordevelopment.meteorclient.utils.render.RenderUtils;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
+import shama.addon.util.Part;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.inventory.Inventory;
@@ -28,7 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * Block Entity Debug++ — stash/base finder that reads block entities straight from
+ * Block entity finder, part of anti-anti-esp++. A stash/base finder that reads block entities straight from
  * raw server packets, so it surfaces containers the client never renders.
  *
  * Two raw sources (best of both):
@@ -44,7 +45,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * Limit: a container's CONTENTS aren't in these packets (the server only sends those
  * when you open it), so NBT is the observable data — custom name, sign text, etc.
  */
-public class BlockEntityFinder extends Module {
+public final class BlockEntities extends Part {
     // Storage/loot types, for the container filter on the packet path (no world access,
     // so it's safe off the main thread).
     private static final Set<BlockEntityType<?>> CONTAINERS = Set.of(
@@ -55,8 +56,13 @@ public class BlockEntityFinder extends Module {
         BlockEntityType.BEACON, BlockEntityType.CRAFTER
     );
 
-    private final SettingGroup sgGeneral = settings.getDefaultGroup();
-    private final SettingGroup sgRender = settings.createGroup("Render");
+    private final SettingGroup sgGeneral = settings.createGroup("Block entity finder");
+    private final SettingGroup sgRender = settings.createGroup("Block entity render");
+
+    private final Setting<Boolean> finder = sgGeneral.add(new BoolSetting.Builder()
+        .name("block-entity-finder")
+        .description("Find chests, hoppers, spawners and other containers below a set height from what the server sends with each chunk: a stash finder that also shows ones your game never draws.")
+        .defaultValue(false).onChanged(v -> refresh()).build());
 
     private final Setting<Integer> yThreshold = sgGeneral.add(new IntSetting.Builder()
         .name("y-threshold").description("Only keep block entities at or below this Y.")
@@ -85,7 +91,7 @@ public class BlockEntityFinder extends Module {
         .visible(spoofDetect::get).build());
 
     private final Setting<Boolean> chatAlert = sgGeneral.add(new BoolSetting.Builder()
-        .name("chat").description("Print each new find to chat.").defaultValue(true).build());
+        .name("be-chat").description("Print each new find to chat.").defaultValue(true).build());
 
     private final Setting<Boolean> alertNbt = sgGeneral.add(new BoolSetting.Builder()
         .name("alert-nbt").description("Include the block entity's NBT in the chat alert (observable data only).")
@@ -96,23 +102,23 @@ public class BlockEntityFinder extends Module {
         .defaultValue(2000).min(64).sliderRange(256, 10000).build());
 
     private final Setting<Double> renderDistance = sgRender.add(new DoubleSetting.Builder()
-        .name("render-distance").description("Only draw finds within this many blocks.")
+        .name("be-render-distance").description("Only draw finds within this many blocks.")
         .defaultValue(256).min(16).sliderRange(32, 512).build());
 
     private final Setting<Boolean> tracers = sgRender.add(new BoolSetting.Builder()
-        .name("tracers").description("Line from camera to each find.").defaultValue(true).build());
+        .name("be-tracers").description("Line from camera to each find.").defaultValue(true).build());
 
     private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
-        .name("shape-mode").description("Box fill/outline.").defaultValue(ShapeMode.Both).build());
+        .name("be-shape-mode").description("Box fill/outline.").defaultValue(ShapeMode.Both).build());
 
     private final Setting<SettingColor> sideColor = sgRender.add(new ColorSetting.Builder()
-        .name("fill-color").description("Colour of the filled faces of each box.").defaultValue(new SettingColor(225, 0, 255, 40)).build());
+        .name("be-fill-color").description("Colour of the filled faces of each box.").defaultValue(new SettingColor(225, 0, 255, 40)).build());
 
     private final Setting<SettingColor> lineColor = sgRender.add(new ColorSetting.Builder()
-        .name("line-color").description("Box outline.").defaultValue(new SettingColor(225, 0, 255, 255)).build());
+        .name("be-line-color").description("Box outline.").defaultValue(new SettingColor(225, 0, 255, 255)).build());
 
     private final Setting<SettingColor> tracerColor = sgRender.add(new ColorSetting.Builder()
-        .name("tracer-color").description("Tracer line.").defaultValue(new SettingColor(225, 0, 255, 160)).build());
+        .name("be-tracer-color").description("Tracer line.").defaultValue(new SettingColor(225, 0, 255, 160)).build());
 
     private final Setting<Boolean> chunkBeam = sgRender.add(new BoolSetting.Builder()
         .name("mark-deep-chunks")
@@ -126,23 +132,23 @@ public class BlockEntityFinder extends Module {
         .visible(chunkBeam::get).build());
 
     private final Setting<Integer> seaLevel = sgRender.add(new IntSetting.Builder()
-        .name("box-y").description("Y level to draw the chunk box at (sea level by default).")
+        .name("be-box-y").description("Y level to draw the chunk box at (sea level by default).")
         .defaultValue(63).min(-64).max(320).sliderRange(0, 128)
         .visible(chunkBeam::get).build());
 
     private final Setting<Double> beamDistance = sgRender.add(new DoubleSetting.Builder()
-        .name("box-distance").description("Max horizontal distance to draw deep-chunk boxes.")
+        .name("be-box-distance").description("Max horizontal distance to draw deep-chunk boxes.")
         .defaultValue(1024).min(64).sliderRange(128, 2048)
         .visible(chunkBeam::get).build());
 
     private final Setting<SettingColor> beamColor = sgRender.add(new ColorSetting.Builder()
-        .name("box-color").description("Deep-chunk box color.")
+        .name("be-box-color").description("Deep-chunk box color.")
         .defaultValue(new SettingColor(255, 60, 60, 220))
         .visible(chunkBeam::get).build());
 
     // pos -> type name. Concurrent: chunk/packet handlers may run off the render thread.
     // ===== merged flow-finder: dense-chunk stash detection =====
-    private final SettingGroup sgHoppers = settings.createGroup("Hoppers");
+    private final SettingGroup sgHoppers = settings.createGroup("Block entity hoppers");
     private final Setting<Boolean> hopperSignals = sgHoppers.add(new BoolSetting.Builder()
         .name("hopper-signals")
         .description("Read the comparator signal coming off nearby hoppers. A hopper that reports a changing signal is moving items, which gives away a sorting system or an active farm even when the storage behind it is walled in. Also available on its own as hopper-debug++; running both is harmless.")
@@ -155,7 +161,7 @@ public class BlockEntityFinder extends Module {
         .name("hopper-color").description("Colour used for hopper clusters.")
         .defaultValue(new SettingColor(255, 200, 60, 200)).visible(hopperSignals::get).build());
 
-    private final SettingGroup sgHidden = settings.createGroup("Hidden Storage");
+    private final SettingGroup sgHidden = settings.createGroup("Block entity hidden storage");
     private final Setting<Boolean> hiddenStorage = sgHidden.add(new BoolSetting.Builder()
         .name("hidden-storage")
         .description("Compare the containers the server tells you about against the ones your game is actually drawing. Anything the server sent but you can't see is buried, walled in, or behind a chunk that never rendered — which is exactly where stashes are.")
@@ -171,7 +177,7 @@ public class BlockEntityFinder extends Module {
 
     private final Map<BlockPos, String> hidden = new ConcurrentHashMap<>();
 
-    private final SettingGroup sgDense = settings.createGroup("Dense Chunks");
+    private final SettingGroup sgDense = settings.createGroup("Block entity dense chunks");
     private final Setting<Boolean> denseChunks = sgDense.add(new BoolSetting.Builder()
         .name("stash-chunks").description("Also box whole chunks that are packed with block entities (a stash), not just the individual ones.").defaultValue(false).build());
     private final Setting<Integer> denseThreshold = sgDense.add(new IntSetting.Builder()
@@ -184,7 +190,7 @@ public class BlockEntityFinder extends Module {
 
 
     // ===== merged flow-finder: depth guard (chat warning only, never touches the connection) =====
-    private final SettingGroup sgGuard = settings.createGroup("Depth Guard");
+    private final SettingGroup sgGuard = settings.createGroup("Block entity depth guard");
     private final Setting<Boolean> depthGuard = sgGuard.add(new BoolSetting.Builder()
         .name("depth-guard").description("Warn in chat as you approach the anti-cheat's Y limit, and remind you to re-log once you cross it. Chat only — it never disconnects you.").defaultValue(false).build());
     private final Setting<Integer> dangerY = sgGuard.add(new IntSetting.Builder()
@@ -202,15 +208,15 @@ public class BlockEntityFinder extends Module {
     // Chunks (packed long) holding a block entity below deep-y, for the beam.
     private final Set<Long> deepChunks = ConcurrentHashMap.newKeySet();
 
-    public BlockEntityFinder() {
-        super(shama.addon.ShamaAddon.HUNT, "block-entity-debug++", "Finds chests, hoppers, spawners and other containers below a set height — a stash finder.");
-    }
+    public BlockEntities(Module module) { super(module); }
+
+    @Override protected boolean wanted() { return finder.get(); }
 
     @Override
-    public void onActivate() { found.clear(); alerts.clear(); deepChunks.clear(); }
+    protected void onActivate() { found.clear(); alerts.clear(); deepChunks.clear(); }
 
     @Override
-    public void onDeactivate() { found.clear(); alerts.clear(); deepChunks.clear(); }
+    protected void onDeactivate() { found.clear(); alerts.clear(); deepChunks.clear(); }
 
     // Bulk: block entities carried by each chunk packet (main thread; full instance access).
     @EventHandler
@@ -416,7 +422,4 @@ public class BlockEntityFinder extends Module {
         var id = Registries.BLOCK_ENTITY_TYPE.getId(type);
         return id != null ? id.getPath() : "block_entity";
     }
-
-    @Override
-    public String getInfoString() { return String.valueOf(found.size()); }
 }

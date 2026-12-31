@@ -36,12 +36,13 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.chunk.ChunkSection;
+import shama.addon.detect.HoleScan;
 import shama.addon.util.Bridge;
 
 /**
  * Hole Finder — finds shafts somebody dug and then plugged behind them.
  *
- * A hole counts when an out-of-place block (cobble, obsidian, dirt) caps a narrow column of air.
+ * A hole counts when an out-of-place block plugs a narrow, walled-in shaft that keeps its shape on the way down.
  * Only the capping block itself is drawn, never the chunk it sits in, so you get the exact spot to
  * break rather than a box around sixteen blocks of ground.
  */
@@ -84,7 +85,7 @@ public class HoleFinder extends Module {
 
     private final Setting<Boolean> stairs = sg.add(new BoolSetting.Builder()
         .name("stairs")
-        .description("Also catch staircases. They step sideways as they go down, so their walls sit further out than a straight shaft's and would otherwise be missed.")
+        .description("Also catch shafts that shift a little on the way down, like a spiral or a staircase. Off, a shaft has to keep exactly the same shape all the way.")
         .defaultValue(true).build());
     private final Setting<Boolean> chat = sg.add(new BoolSetting.Builder()
         .name("chat")
@@ -125,6 +126,8 @@ public class HoleFinder extends Module {
     private final Map<Long, List<int[]>> holes = new ConcurrentHashMap<>();
     private final Map<Long, List<int[]>> pocketsByChunk = new ConcurrentHashMap<>();
     private final java.util.Set<Long> announced = ConcurrentHashMap.newKeySet();
+    /** Chunks with something on their border that needs a neighbour which has not arrived yet. */
+    private final java.util.Set<Long> waiting = ConcurrentHashMap.newKeySet();
     private record Queued(WorldChunk chunk, long arrived) {}
     private final ArrayDeque<Queued> pending = new ArrayDeque<>();
     private static final int MAX_PENDING = 512;
@@ -180,7 +183,7 @@ public class HoleFinder extends Module {
     public void onActivate() {
         espPackets.clear();
         if (holeEsp.get()) esp.onEnable();
-        holes.clear(); pocketsByChunk.clear(); announced.clear();
+        holes.clear(); pocketsByChunk.clear(); announced.clear(); waiting.clear();
         synchronized (pending) { pending.clear(); }
         scanner = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
             Thread t = new Thread(r, "shama-holefinder");
@@ -195,7 +198,7 @@ public class HoleFinder extends Module {
         espPackets.clear();
         if (scanner != null) { scanner.shutdownNow(); scanner = null; }
         synchronized (pending) { pending.clear(); }
-        holes.clear(); pocketsByChunk.clear(); announced.clear();
+        holes.clear(); pocketsByChunk.clear(); announced.clear(); waiting.clear();
     }
 
     /** How deep the air column must be: 5 at sensitivity 1, 20 at sensitivity 20. */
@@ -207,6 +210,16 @@ public class HoleFinder extends Module {
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
         if (!(event.chunk() instanceof WorldChunk chunk)) return;
+        queue(chunk);
+        // a shaft on the border could not be judged until this chunk was here, so look at those neighbours again
+        ChunkPos cp = chunk.getPos();
+        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            if (waiting.remove(ChunkPos.toLong(cp.x + d[0], cp.z + d[1])) && mc.world != null
+                && mc.world.getChunk(cp.x + d[0], cp.z + d[1], net.minecraft.world.chunk.ChunkStatus.FULL, false) instanceof WorldChunk next) queue(next);
+        }
+    }
+
+    private void queue(WorldChunk chunk) {
         synchronized (pending) {
             if (pending.size() >= MAX_PENDING) pending.pollFirst();
             pending.addLast(new Queued(chunk, System.currentTimeMillis()));
@@ -235,46 +248,24 @@ public class HoleFinder extends Module {
         // forget chunks well outside the draw range so the map doesn't grow forever
         int pcx = mc.player.getChunkPos().x, pcz = mc.player.getChunkPos().z;
         int keep = chunkRange.get() + 12;
-        holes.keySet().removeIf(k -> Math.abs(new ChunkPos(k).x - pcx) > keep
-                                  || Math.abs(new ChunkPos(k).z - pcz) > keep);
+        java.util.function.Predicate<Long> far = k -> Math.abs(ChunkPos.getPackedX(k) - pcx) > keep || Math.abs(ChunkPos.getPackedZ(k) - pcz) > keep;
+        holes.keySet().removeIf(far); pocketsByChunk.keySet().removeIf(far); waiting.removeIf(far);
     }
 
     private void analyze(WorldChunk chunk) {
-        List<int[]> found = new ArrayList<>();
+        var self = shama.addon.util.SelfActivity.INSTANCE;
+        var scan = HoleScan.scan(mc.world, chunk, holeDepth(), maxWidth.get(), surfaceCapY.get(), stairs.get(), obscureFills.get());
+        // a pocket you mined out, or a hole you filled in yourself, is yours
+        List<int[]> found = new ArrayList<>(scan.caps());
+        found.removeIf(c -> self.placedByMe(c[0], c[1], c[2]));
+        if (scan.incomplete()) waiting.add(chunk.getPos().toLong()); else waiting.remove(chunk.getPos().toLong());
+
         List<int[]> pockets = new ArrayList<>();
-        int bx = chunk.getPos().getStartX(), bz = chunk.getPos().getStartZ();
-        int bottom = chunk.getBottomY() + 1, top = chunk.getTopYInclusive() - 1;
-        int depth = holeDepth();                  // same for the whole chunk, so work it out once
-        BlockPos.Mutable m = new BlockPos.Mutable();
-
-        for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
-            for (int y = bottom; y <= top; y++) {
-                // a pocket you mined out, or a hole you filled in yourself, is yours
-                if (sealedPockets.get() && y >= pocketMinY.get() && isSealedPocket(chunk, bx + x, y, bz + z, bottom, top)
-                    && !shama.addon.util.SelfActivity.INSTANCE.brokenByMe(bx + x, y, bz + z))
-                    pockets.add(new int[]{bx + x, y, bz + z});
-                if (!isFillBlock(chunk, bx + x, y, bz + z)) continue;
-                if (shama.addon.util.SelfActivity.INSTANCE.placedByMe(bx + x, y, bz + z)) continue;
-
-                // The block has to be SEALING the shaft, not just sitting inside one that is already
-                // open. If there is air above it, you are looking down an open hole at a block that
-                // happens to be in it — which is not somebody plugging anything.
-                if (y + 1 <= top && chunk.getBlockState(m.set(bx + x, y + 1, bz + z)).isAir()) {
-                    // the one exception is a cap flush with the surface, where the sky is above it
-                    boolean openToSky = true;
-                    for (int u = y + 1; u <= Math.min(top, y + 6); u++) {
-                        if (!chunk.getBlockState(m.set(bx + x, u, bz + z)).isAir()) { openToSky = false; break; }
-                    }
-                    if (!openToSky || y < surfaceCapY.get()) continue;
-                }
-
-                boolean deepEnough = true;
-                for (int d = 1; d <= depth; d++) {
-                    if (y - d < bottom || !chunk.getBlockState(m.set(bx + x, y - d, bz + z)).isAir()) { deepEnough = false; break; }
-                }
-                if (!deepEnough) continue;
-                if (!isNarrowHole(chunk, bx + x, y - 1, bz + z)) continue;
-                found.add(new int[]{bx + x, y, bz + z});
+        if (sealedPockets.get()) {
+            int bx = chunk.getPos().getStartX(), bz = chunk.getPos().getStartZ();
+            int bottom = chunk.getBottomY() + 1, top = chunk.getTopYInclusive() - 1;
+            for (int x = bx; x < bx + 16; x++) for (int z = bz; z < bz + 16; z++) for (int y = Math.max(bottom, pocketMinY.get()); y <= top; y++) {
+                if (isSealedPocket(chunk, x, y, z, bottom, top) && !self.brokenByMe(x, y, z)) pockets.add(new int[]{x, y, z});
             }
         }
 
@@ -298,15 +289,14 @@ public class HoleFinder extends Module {
      */
     /**
      * Is there a solid block here? Reads from the chunk being scanned, and steps into the
-     * neighbouring chunk when the position falls outside it. A neighbour that is not loaded counts
-     * as solid, so a pocket on the boundary is kept rather than thrown away for being half-unknown.
+     * neighbouring chunk when the position falls outside it. A neighbour that has not arrived is not
+     * taken for a wall; the chunk is looked at again once it is there.
      */
     private boolean solidAt(WorldChunk chunk, BlockPos.Mutable m, int x, int y, int z) {
         int cx = x >> 4, cz = z >> 4;
         if (cx == chunk.getPos().x && cz == chunk.getPos().z) return !chunk.getBlockState(m.set(x, y, z)).isAir();
-        if (mc.world == null) return true;
-        var n = mc.world.getChunk(cx, cz, net.minecraft.world.chunk.ChunkStatus.FULL, false);
-        if (!(n instanceof WorldChunk wc)) return true;          // not loaded: assume solid
+        var n = mc.world == null ? null : mc.world.getChunk(cx, cz, net.minecraft.world.chunk.ChunkStatus.FULL, false);
+        if (!(n instanceof WorldChunk wc)) { waiting.add(chunk.getPos().toLong()); return false; }   // not here yet: look again when it is
         return !wc.getBlockState(m.set(x, y, z)).isAir();
     }
 
@@ -335,78 +325,6 @@ public class HoleFinder extends Module {
             if (airAt(chunk, m, x, y + d, z - 1)) return false;
         }
         return true;
-    }
-
-    /**
-     * A block used to cap a hole.
-     *
-     * Two kinds count. The first is the obvious patch job — cobble, obsidian, dirt — which does
-     * occur naturally, so it is the depth and shape checks that make those worth anything.
-     *
-     * The second is the giveaway: blocks that do not generate underground at all. Terracotta,
-     * concrete, wool, planks, bricks, glass, copper, netherrack in the Overworld — none of it forms
-     * down there on its own, so a single one capping a shaft is somebody's doing regardless of how
-     * deep the hole is or what shape it takes. People reach for whatever is in their hotbar when
-     * they are sealing something behind them, and it is usually not cobblestone.
-     */
-    private boolean isFillBlock(WorldChunk chunk, int x, int y, int z) {
-        String p = shama.addon.util.BlockPaths.of(chunk.getBlockState(new BlockPos(x, y, z)).getBlock());
-
-        // patch-job blocks: common, and do occur naturally
-        if (p.equals("cobblestone") || p.equals("mossy_cobblestone") || p.equals("cobbled_deepslate")
-            || p.equals("obsidian") || p.equals("crying_obsidian")
-            || p.equals("dirt") || p.equals("coarse_dirt") || p.equals("rooted_dirt") || p.equals("grass_block")
-            || p.equals("netherrack") || p.equals("cobbled_deepslate") || p.equals("stone")) return true;
-
-        if (!obscureFills.get()) return false;
-
-        // things that never generate underground, so one of them alone is enough
-        return p.endsWith("_planks") || p.endsWith("_wool") || p.endsWith("_concrete")
-            || p.endsWith("_concrete_powder") || p.endsWith("_terracotta") || p.equals("terracotta")
-            || p.endsWith("_glass") || p.equals("glass") || p.endsWith("_glass_pane")
-            || p.endsWith("_stained_glass") || p.equals("bricks") || p.endsWith("_bricks")
-            || p.equals("stone_bricks") || p.equals("smooth_stone") || p.equals("stone_slab")
-            || p.endsWith("_slab") || p.endsWith("_stairs") || p.endsWith("_log") || p.endsWith("_wood")
-            || p.equals("bookshelf") || p.equals("crafting_table") || p.equals("furnace")
-            || p.equals("copper_block") || p.endsWith("_copper") || p.equals("iron_block")
-            || p.equals("gold_block") || p.equals("diamond_block") || p.equals("netherite_block")
-            || p.equals("quartz_block") || p.endsWith("_quartz") || p.equals("blackstone")
-            || p.endsWith("_blackstone") || p.equals("basalt") || p.equals("smooth_basalt")
-            || p.equals("purpur_block") || p.equals("end_stone") || p.equals("end_stone_bricks")
-            || p.equals("prismarine") || p.endsWith("_prismarine") || p.equals("sea_lantern")
-            || p.equals("glowstone") || p.equals("shroomlight") || p.equals("hay_block")
-            || p.equals("packed_ice") || p.equals("blue_ice") || p.equals("snow_block")
-            || p.equals("moss_block") || p.equals("mud_bricks") || p.equals("packed_mud");
-    }
-
-    /**
-     * True when the air below is an enclosed dig rather than open cave. Accepts every shape people
-     * actually make: 1x1 ladder shafts, 2x1 and 3x1 corridors, 3x3 rooms, and staircases (which
-     * step sideways as they descend, so the walls sit further out on one axis).
-     */
-    private boolean isNarrowHole(WorldChunk chunk, int x, int y, int z) {
-        int w = maxWidth.get();
-        boolean boundedX = wallWithin(chunk, x, y, z, 1, 0, w) && wallWithin(chunk, x, y, z, -1, 0, w);
-        boolean boundedZ = wallWithin(chunk, x, y, z, 0, 1, w) && wallWithin(chunk, x, y, z, 0, -1, w);
-        if (boundedX && boundedZ) return true;                 // fully enclosed: 1x1 up to 3x3
-        if (boundedX || boundedZ) return true;                 // corridor: 2x1, 3x1
-        return stairs.get() && stairLike(chunk, x, y, z, w);
-    }
-
-    /** A staircase drops one block per step, so look for enclosing walls a little further out. */
-    private boolean stairLike(WorldChunk chunk, int x, int y, int z, int w) {
-        int reach = w + 2;
-        boolean x1 = wallWithin(chunk, x, y, z, 1, 0, reach), x2 = wallWithin(chunk, x, y, z, -1, 0, reach);
-        boolean z1 = wallWithin(chunk, x, y, z, 0, 1, reach), z2 = wallWithin(chunk, x, y, z, 0, -1, reach);
-        return (x1 && x2) || (z1 && z2);
-    }
-
-    private boolean wallWithin(WorldChunk chunk, int x, int y, int z, int dx, int dz, int max) {
-        BlockPos.Mutable m = new BlockPos.Mutable();
-        for (int i = 1; i <= max; i++) {
-            if (!chunk.getBlockState(m.set(x + dx * i, y, z + dz * i)).isAir()) return true;
-        }
-        return false;
     }
 
     @EventHandler

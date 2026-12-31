@@ -149,6 +149,7 @@ import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.orbit.EventHandler;
 import shama.addon.util.Bridge;
+import shama.addon.util.Reveals;
 
 /** Finding hidden players: chunk light data, chunks that keep ticking past your simulation distance, the RTP loop that hunts with them, and the vanish heuristics. */
 public final class HiddenPlayers {
@@ -1989,7 +1990,8 @@ public final class HiddenPlayers {
             ClientWorld level = MinecraftClient.getInstance().world;
             if (level != null) {
                 BlockState previous = level.getBlockState(pos);
-                if (previous != state) {
+                // rock swapped for something real, or the other way round, is the server revealing ground
+                if (previous != state && !Reveals.isReveal(previous, state)) {
                     if (!ignored(previous) && !ignored(state)) {
                         if (settled(pos)) {
                             SimulationSignals.Kind kind = ticked(previous, state) ? SimulationSignals.Kind.TICK : SimulationSignals.Kind.BLOCK;

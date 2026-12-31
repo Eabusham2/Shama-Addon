@@ -1,8 +1,9 @@
-package shama.addon.modules;
+package shama.addon.parts;
 
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.utils.misc.Keybind;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.multiplayer.ConnectScreen;
@@ -14,18 +15,17 @@ import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.world.ClientWorld;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import shama.addon.modules.Bypass;
 import shama.addon.util.Geodes.LevelUtil;
+import shama.addon.util.Part;
 import meteordevelopment.orbit.EventHandler;
 
 /**
- * Chunk Reloader — runs a 4-command sequence (default
- * delhome -> sethome -> rtp -> home) on a delay to force a chunk reload. It just sends the
- * player's own configurable chat commands; nothing else.
- *
- * The method setting adds auto relog as a second way to reload chunks: it relogs once each time you
- * go below a height in the overworld.
+ * Chunk reload, part of anti-anti-esp++ force data. Runs a 4-command sequence (default delhome -> sethome -> rtp -> home)
+ * on a delay, or relogs once each time you go below a height in the overworld, so the server sends the chunks again. It
+ * only sends your own configurable chat commands.
  */
-public class ChunkReloader extends Module {
+public final class ChunkReload extends Part {
     private enum Phase { IDLE, CMD1, CMD2, CMD3, CMD4, DONE }
 
     public enum Method {
@@ -38,28 +38,31 @@ public class ChunkReloader extends Module {
         @Override public String toString() { return label; }
     }
 
-    private final SettingGroup sgGeneral = settings.getDefaultGroup();
-    private final SettingGroup sgCommands = settings.createGroup("Commands");
-    private final SettingGroup sgTiming = settings.createGroup("Timing");
+    private final SettingGroup sgGeneral = settings.createGroup("Force Data: chunk reload");
+    private final SettingGroup sgCommands = settings.createGroup("Force Data: reload commands");
+    private final SettingGroup sgTiming = settings.createGroup("Force Data: reload timing");
 
-    private final Setting<Method> method = sgGeneral.add(new EnumSetting.Builder<Method>().name("method").description("Command sequence runs the commands below to force a chunk reload. Relog at Y is an auto relog: it stays on and relogs once each time you go below a height in the overworld, so the server sends you the chunks again. The command and timing settings only apply to Command sequence.").defaultValue(Method.Command_Sequence).build());
-    private final Setting<Boolean> autoDisable = sgGeneral.add(new BoolSetting.Builder().name("auto-disable").description("Automatically disable the module after the command sequence completes.").defaultValue(true).build());
-    private final Setting<Boolean> clientReload = sgGeneral.add(new BoolSetting.Builder().name("client-reload").description("Also force the client to redraw all chunks locally when the sequence finishes (or immediately, if the command sequence is off).").defaultValue(false).build());
+    private final Setting<Boolean> reload = sgGeneral.add(new BoolSetting.Builder().name("chunk-reload").description("Make the server send the chunks around you again by leaving and coming back: with a run of commands (delhome, sethome, rtp, home), or by relogging when you go below a height. Unticks itself when the commands are done.").defaultValue(false).onChanged(v -> refresh()).build());
+    private final Setting<Keybind> reloadKey = sgGeneral.add(new KeybindSetting.Builder().name("chunk-reload-key").description("Turns chunk-reload on and off without opening the menu.").defaultValue(Keybind.none()).action(() -> reload.set(!reload.get())).build());
+
+    private final Setting<Method> method = sgGeneral.add(new EnumSetting.Builder<Method>().name("reload-method").description("Command sequence runs the commands below to force a chunk reload. Relog at Y is an auto relog: it stays on and relogs once each time you go below a height in the overworld, so the server sends you the chunks again. The command and timing settings only apply to Command sequence.").defaultValue(Method.Command_Sequence).build());
+    private final Setting<Boolean> autoDisable = sgGeneral.add(new BoolSetting.Builder().name("reload-auto-disable").description("Untick chunk-reload once the command sequence completes.").defaultValue(true).build());
+    private final Setting<Boolean> clientReload = sgGeneral.add(new BoolSetting.Builder().name("client-redraw").description("Also force the client to redraw all chunks locally when the sequence finishes (or immediately, if the command sequence is off).").defaultValue(false).build());
     private final Setting<Boolean> commandSequence = sgGeneral.add(new BoolSetting.Builder().name("command-sequence").description("Run the server command sequence below (delhome -> sethome -> rtp -> home) to force a real chunk reload.").defaultValue(true).build());
-    private final Setting<Boolean> chatFeedback = sgGeneral.add(new BoolSetting.Builder().name("chat").description("Show progress messages in chat.").defaultValue(true).build());
-    private final Setting<Boolean> loop = sgGeneral.add(new BoolSetting.Builder().name("loop").description("Continuously loop the command sequence while active.").defaultValue(false).visible(() -> !autoDisable.get()).build());
+    private final Setting<Boolean> chatFeedback = sgGeneral.add(new BoolSetting.Builder().name("reload-chat").description("Show progress messages in chat.").defaultValue(true).build());
+    private final Setting<Boolean> loop = sgGeneral.add(new BoolSetting.Builder().name("reload-loop").description("Keep running the command sequence while chunk-reload is ticked.").defaultValue(false).visible(() -> !autoDisable.get()).build());
 
     private final Setting<String> cmd1 = sgCommands.add(new StringSetting.Builder().name("command-1").description("First command.").defaultValue("delhome 1").build());
     private final Setting<String> cmd2 = sgCommands.add(new StringSetting.Builder().name("command-2").description("Second command.").defaultValue("sethome 1").build());
     private final Setting<String> cmd3 = sgCommands.add(new StringSetting.Builder().name("command-3").description("Third command.").defaultValue("rtp").build());
     private final Setting<String> cmd4 = sgCommands.add(new StringSetting.Builder().name("command-4").description("Fourth command.").defaultValue("home 1").build());
 
-    private final Setting<Integer> delayTicks = sgTiming.add(new IntSetting.Builder().name("delay-ticks").description("Base delay between commands (20 ticks = 1s).").defaultValue(15).range(5, 200).sliderRange(5, 100).build());
-    private final Setting<Integer> randomJitter = sgTiming.add(new IntSetting.Builder().name("random-jitter").description("Random extra ticks added to each delay.").defaultValue(5).range(0, 60).sliderRange(0, 40).build());
-    private final Setting<Integer> loopCooldown = sgTiming.add(new IntSetting.Builder().name("loop-cooldown").description("Extra delay before restarting when looping.").defaultValue(40).range(10, 600).sliderRange(20, 300).visible(() -> !autoDisable.get() && loop.get()).build());
+    private final Setting<Integer> delayTicks = sgTiming.add(new IntSetting.Builder().name("reload-delay-ticks").description("Base delay between commands (20 ticks = 1s).").defaultValue(15).range(5, 200).sliderRange(5, 100).build());
+    private final Setting<Integer> randomJitter = sgTiming.add(new IntSetting.Builder().name("reload-random-jitter").description("Random extra ticks added to each delay.").defaultValue(5).range(0, 60).sliderRange(0, 40).build());
+    private final Setting<Integer> loopCooldown = sgTiming.add(new IntSetting.Builder().name("reload-loop-cooldown").description("Extra delay before restarting when looping.").defaultValue(40).range(10, 600).sliderRange(20, 300).visible(() -> !autoDisable.get() && loop.get()).build());
 
 
-    private final SettingGroup sgAr = settings.createGroup("Relog at Y");
+    private final SettingGroup sgAr = settings.createGroup("Force Data: relog at Y");
     private final Setting<Integer> arYLevel = sgAr.add(new IntSetting.Builder().name("relog-y-level").description("Relog when you go below this height. You have to have been at least 4 blocks above it for two seconds first, so it fires once per trip down.").defaultValue(0).range(-60, 16).sliderRange(-60, 16).visible(() -> method.get() == Method.Relog_At_Y).build());
     private final Setting<Double> arDelay = sgAr.add(new DoubleSetting.Builder().name("relog-delay").description("Seconds to wait on the server list before joining back.").defaultValue(3).range(1, 30).sliderRange(1, 30).decimalPlaces(1).visible(() -> method.get() == Method.Relog_At_Y).build());
 
@@ -68,11 +71,17 @@ public class ChunkReloader extends Module {
     private int ticksRemaining;
     private int cycleCount;
 
-    public ChunkReloader() { super(shama.addon.ShamaAddon.PLAYER, "chunk-reloader++", "Runs a command sequence (delhome -> sethome -> rtp -> home) to force a chunk reload, or relogs when you go below a height."); }
+    public ChunkReload(Module module) { super(module); }
 
-    @Override public void onActivate() {
+    @Override protected boolean wanted() { return reload.get(); }
+
+    private void done() { reload.set(false); }
+
+    private void info(String message, Object... args) { module.info(message, args); }
+
+    @Override protected void onActivate() {
         if (method.get() == Method.Relog_At_Y) { relog.onEnable(); return; }
-        if (!commandSequence.get()) { doClientReload(); toggle(); return; }
+        if (!commandSequence.get()) { doClientReload(); done(); return; }
         phase = Phase.CMD1; ticksRemaining = 0; cycleCount = 0;
         if (chatFeedback.get()) info("§aStarting RTP sequence...");
     }
@@ -83,7 +92,7 @@ public class ChunkReloader extends Module {
             if (chatFeedback.get()) info("§7Client chunks redrawn.");
         }
     }
-    @Override public void onDeactivate() { phase = Phase.IDLE; ticksRemaining = 0; if (method.get() == Method.Relog_At_Y) relog.onDisable(); }
+    @Override protected void onDeactivate() { phase = Phase.IDLE; ticksRemaining = 0; if (method.get() == Method.Relog_At_Y) relog.onDisable(); }
 
     @EventHandler
     private void onRelogTick(TickEvent.Pre event) {
@@ -108,7 +117,7 @@ public class ChunkReloader extends Module {
                 if (!autoDisable.get() && loop.get()) {
                     phase = Phase.CMD1; ticksRemaining = Bypass.macroDelay(loopCooldown.get()) + getJitter();
                     if (chatFeedback.get()) info("§7Looping in %.1f seconds...", ticksRemaining / 20.0);
-                } else toggle();
+                } else done();
             }
             default -> {}
         }

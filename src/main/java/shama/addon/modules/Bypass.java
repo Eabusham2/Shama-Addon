@@ -55,7 +55,7 @@ public class Bypass extends Module {
     private final Setting<Double> noiseAmount = sg.add(new DoubleSetting.Builder().name("noise-amount").description("How much wobble to add, in degrees (keep it small — 0.5 to 2 feels natural).").defaultValue(1.0).min(0.1).max(5).sliderRange(0.2, 3).visible(rotationNoise::get).build());
 
     private final SettingGroup sgTiming = settings.createGroup("Timing");
-    private final Setting<Boolean> macroJitter = sgTiming.add(new BoolSetting.Builder().name("macro-timing-jitter").description("Vary the fixed delays of command macros (chunk-reloader++, anti-afk++) by up to a fifth either way, so they don't run like clockwork.").defaultValue(true).build());
+    private final Setting<Boolean> macroJitter = sgTiming.add(new BoolSetting.Builder().name("macro-timing-jitter").description("Vary the fixed delays of command macros (chunk reload in anti-anti-esp++, anti-afk++) by up to a fifth either way, so they don't run like clockwork.").defaultValue(true).build());
 
     private final SettingGroup sgGuard = settings.createGroup("Translation guard");
     private final Setting<Boolean> translationGuard = sgGuard.add(new BoolSetting.Builder().name("translation-guard").description("When a server makes your client fill in a sign or anvil name, keep Meteor's and Shama's own translation keys and key names untranslated, so the server can't use them to tell these mods are installed.").defaultValue(true).build());

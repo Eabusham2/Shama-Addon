@@ -9,7 +9,6 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import net.minecraft.item.Items;
 import org.slf4j.Logger;
 
-import shama.addon.modules.BlockEntityFinder;
 import shama.addon.modules.Travel;
 import shama.addon.modules.SoundDetector;
 import shama.addon.commands.TravelCommand;
@@ -58,7 +57,6 @@ import shama.addon.modules.SearchMap;
 import shama.addon.modules.SignalScanner;
 import shama.addon.modules.LogoutSpots;
 import shama.addon.modules.StaffDetector;
-import shama.addon.modules.RegionMapper;
 import shama.addon.modules.MovementExtras;
 import shama.addon.modules.AnchorAura;
 import shama.addon.modules.CrystalAura;
@@ -103,17 +101,13 @@ import shama.addon.modules.GeodeFinder;
 import shama.addon.modules.HoleFinder;
 import shama.addon.modules.HopperDebug;
 import shama.addon.modules.HiddenPlayerDetect;
-import shama.addon.modules.RenderDistanceBypass;
 import shama.addon.modules.ChunkLoader;
-import shama.addon.modules.ChunkReloader;
 import shama.addon.modules.RegionMapModule;
 import shama.addon.modules.ParticleEsp;
 import shama.addon.modules.SpawnClusterFinder;
 import shama.addon.modules.SpawnerFinder;
-import shama.addon.modules.SusChunkFinder;
 import shama.addon.modules.Timer;
 import shama.addon.modules.Wallbang;
-import shama.addon.modules.YLevelSpoofer;
 import shama.addon.modules.Bang;
 import shama.addon.commands.BangCommand;
 import shama.addon.commands.BangAnimCommand;
@@ -147,12 +141,10 @@ public class ShamaAddon extends MeteorAddon {
         // shared record of your own pearls, teleports and placements, so detectors never flag you
         meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.util.SelfActivity.INSTANCE);
 
-        Modules.get().add(new BlockEntityFinder());
         Modules.get().add(new ChunkFinder());
         Modules.get().add(new Miner());
         Modules.get().add(new Autoer());
         Modules.get().add(new HostileEsp());
-        Modules.get().add(new YLevelSpoofer());
         Modules.get().add(new PingSpoofer());
         Modules.get().add(new FakeVisuals());
         Modules.get().add(new FindLog());
@@ -170,7 +162,6 @@ public class ShamaAddon extends MeteorAddon {
         Modules.get().add(new ForceCommands());
         Modules.get().add(new Freecam());
         Modules.get().add(new Speed());
-        Modules.get().add(new SusChunkFinder());
         Modules.get().add(new SpawnerFinder());
         Modules.get().add(new SpawnClusterFinder());
         Modules.get().add(new TunnelFinder());
@@ -189,7 +180,6 @@ public class ShamaAddon extends MeteorAddon {
         Modules.get().add(new SignalScanner());
         Modules.get().add(new LogoutSpots());
         Modules.get().add(new StaffDetector());
-        Modules.get().add(new RegionMapper());
         Modules.get().add(new MovementExtras());
         Modules.get().add(new AnchorAura());
         Modules.get().add(new CrystalAura());
@@ -197,8 +187,6 @@ public class ShamaAddon extends MeteorAddon {
         Modules.get().add(new ParticleEsp());
         Modules.get().add(new RegionMapModule());
         Modules.get().add(new ChunkLoader());
-        Modules.get().add(new ChunkReloader());
-        Modules.get().add(new RenderDistanceBypass());
         Modules.get().add(new HiddenPlayerDetect());
         Modules.get().add(new GeodeFinder());
         Modules.get().add(new HoleFinder());
@@ -257,6 +245,8 @@ public class ShamaAddon extends MeteorAddon {
         Modules.get().add(new NbtAdder());
         Modules.get().add(new Timer());
 
+        // every module is registered now, and Meteor has not read its saved settings yet
+        shama.addon.util.ConfigMoves.run();
         meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.pvp.Pvp.Hooks.INSTANCE);
         meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.util.Glyphs.Frame.INSTANCE);
         meteordevelopment.meteorclient.MeteorClient.EVENT_BUS.subscribe(shama.addon.pvp.Crystal.LootLatch.Hook.INSTANCE);

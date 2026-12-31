@@ -254,7 +254,7 @@ public class GeodeFinder extends Module {
     private java.util.concurrent.ExecutorService scanner;
 
     public enum AbMethod {
-        Bypass("Bypass"), Light("Light"), Glow_Scan("Glow scan");
+        All("All"), Bypass("Bypass"), Light("Light"), Glow_Scan("Glow scan");
 
         private final String label;
 
@@ -264,12 +264,14 @@ public class GeodeFinder extends Module {
     }
 
     private final SettingGroup sgAb = settings.createGroup("Amethyst bypass");
-    private final Setting<Boolean> amethystBypass = sgAb.add(new BoolSetting.Builder().name("amethyst-bypass").description("Box amethyst geodes that anti-xray hides. Bypass reads the blocks the server still sends, Light reads the light amethyst gives off, and Glow scan clusters glowing cells.").defaultValue(false).onChanged(v -> { if (isActive()) { if (v) this.bypass.onEnable(); else this.bypass.onDisable(); } }).build());
-    private final Setting<AbMethod> abMethod = sgAb.add(new EnumSetting.Builder<AbMethod>().name("bypass-method").description("Bypass reads the blocks the server still sends; Light reads the light amethyst gives off; Glow scan clusters glowing cells.").defaultValue(AbMethod.Bypass).visible(amethystBypass::get).build());
-    private final Setting<Integer> abMinCells = sgAb.add(new IntSetting.Builder().name("bypass-min-cells").description("Fewest glowing cells for the glow scan to call it a geode.").defaultValue(12).range(1, 100).sliderRange(1, 100).visible(() -> amethystBypass.get() && (abMethod.get() == AbMethod.Glow_Scan)).build());
+    private final Setting<Boolean> amethystBypass = sgAb.add(new BoolSetting.Builder().name("amethyst-bypass").description("Box amethyst geodes that anti-xray hides. Bypass reads the blocks the server still sends, Light reads the light amethyst gives off, Glow scan clusters glowing cells, and All runs the three together.").defaultValue(false).onChanged(v -> restartBypass()).build());
+    private final Setting<AbMethod> abMethod = sgAb.add(new EnumSetting.Builder<AbMethod>().name("bypass-method").description("All runs every method at once and shows whatever any of them finds. Bypass reads the blocks the server still sends; Light reads the light amethyst gives off; Glow scan clusters glowing cells.").defaultValue(AbMethod.Bypass).visible(amethystBypass::get).onChanged(v -> restartBypass()).build());
+    private final Setting<Integer> abMinCells = sgAb.add(new IntSetting.Builder().name("bypass-min-cells").description("Fewest glowing cells for the glow scan to call it a geode.").defaultValue(12).range(1, 100).sliderRange(1, 100).visible(() -> amethystBypass.get() && abMethod.get() != AbMethod.Bypass && abMethod.get() != AbMethod.Light).build());
     private final Setting<Boolean> abTracer = sgAb.add(new BoolSetting.Builder().name("bypass-tracer").description("Draw a tracer to each geode found.").defaultValue(false).visible(amethystBypass::get).build());
 
-    private final AmethystBypass bypass = new AmethystBypass();
+    /** One scanner for each method; All runs every one of them. */
+    private final AmethystBypass[] bypasses = {
+        new AmethystBypass(AbMethod.Bypass), new AmethystBypass(AbMethod.Light), new AmethystBypass(AbMethod.Glow_Scan)};
     private final Bridge.Inbox bypassPackets = new Bridge.Inbox();
 
     public GeodeFinder() {
@@ -280,7 +282,7 @@ public class GeodeFinder extends Module {
     @Override
     public void onActivate() {
         bypassPackets.clear();
-        if (amethystBypass.get()) bypass.onEnable();
+        restartBypass();
         byChunk.clear(); bounds.clear(); announced.clear(); lastSeen.clear(); geodeSizes.clear(); toastQueue.clear(); strippedLive.clear();
         synchronized (pending) { pending.clear(); }
         scanner = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
@@ -292,7 +294,7 @@ public class GeodeFinder extends Module {
 
     @Override
     public void onDeactivate() {
-        bypass.onDisable();
+        for (AmethystBypass b : bypasses) b.restart();
         bypassPackets.clear();
         if (scanner != null) { scanner.shutdownNow(); scanner = null; }
         synchronized (pending) { pending.clear(); }
@@ -643,13 +645,13 @@ public class GeodeFinder extends Module {
     @EventHandler
     private void onBypassPreTick(TickEvent.Pre event) {
         bypassPackets.drain(packet -> {
-            if (amethystBypass.get()) bypass.onPacketApplied(packet);
+            for (AmethystBypass b : bypasses) if (b.running()) b.onPacketApplied(packet);
         });
     }
 
     @EventHandler
     private void onBypassTick(TickEvent.Post event) {
-        if (amethystBypass.get()) bypass.onTick();
+        for (AmethystBypass b : bypasses) if (b.running()) b.onTick();
     }
 
     @EventHandler
@@ -659,7 +661,13 @@ public class GeodeFinder extends Module {
 
     @EventHandler
     private void onBypassRender(Render3DEvent event) {
-        if (amethystBypass.get()) bypass.onRender3D(event);
+        LongOpenHashSet drawn = new LongOpenHashSet();       // a crystal two methods agree on is drawn once
+        for (AmethystBypass b : bypasses) if (b.running()) b.onRender3D(event, drawn);
+    }
+
+    /** Start the bypass over from the chunks around you, with whichever methods are picked now. */
+    private void restartBypass() {
+        for (AmethystBypass b : bypasses) b.restart();
     }
 
     /** Amethyst bypass. Finds amethyst geodes that anti-xray hides, from the blocks the server still sends, from the light amethyst gives off, or with a cell scan, inside the performance++ budget. */
@@ -671,6 +679,12 @@ public class GeodeFinder extends Module {
         private static final String GLOW_SCAN = "Glow scan";
         private static final int MAX_GLOW_MARKS = 200;
         private static final int FULL_REFRESH_TICKS = 600;
+
+        private final AbMethod method;
+
+        AmethystBypass(AbMethod method) { this.method = method; }
+
+        boolean running() { return amethystBypass.get() && (abMethod.get() == this.method || abMethod.get() == AbMethod.All); }
 
         private final ArrayDeque<ChunkPos> queue = new ArrayDeque<>();
         private final LongOpenHashSet found = new LongOpenHashSet();
@@ -685,12 +699,6 @@ public class GeodeFinder extends Module {
         private final LongArrayList glowCells = new LongArrayList();
         private long[] hits = new long[0];
         private int tick;
-        void onEnable() {
-            this.restart();
-        }
-        void onDisable() {
-            this.restart();
-        }
 
         void restart() {
             this.queue.clear();
@@ -708,7 +716,7 @@ public class GeodeFinder extends Module {
             MinecraftClient mc = MinecraftClient.getInstance();
             ClientWorld level = mc.world;
             if (level != null && mc.player != null) {
-                boolean bypass = (abMethod.get() == AbMethod.Bypass);
+                boolean bypass = this.method == AbMethod.Bypass;
                 if (this.queue.isEmpty()) {
                     if (++this.tick < 20) {
                         return;
@@ -767,7 +775,7 @@ public class GeodeFinder extends Module {
                             this.bypassScanned.add(pos.toLong());
                         } else {
                             this.chunkFound.clear();
-                            if ((abMethod.get() == AbMethod.Glow_Scan)) {
+                            if (this.method == AbMethod.Glow_Scan) {
                                 this.collectGlow(level, chunk, this.chunkFound);
                             } else {
                                 AmethystLight.scanSources(level, chunk, (packed, light) -> this.chunkFound.add(packed));
@@ -850,7 +858,7 @@ public class GeodeFinder extends Module {
             return out;
         }
         void onPacketApplied(net.minecraft.network.packet.Packet<?> incoming) {
-            if (!(abMethod.get() == AbMethod.Bypass)) {
+            if (this.method != AbMethod.Bypass) {
                 if (incoming instanceof ChunkDataS2CPacket chunk) {
                     this.dirtyAround(chunk.getChunkX(), chunk.getChunkZ());
                 } else if (incoming instanceof LightUpdateS2CPacket light) {
@@ -964,7 +972,7 @@ public class GeodeFinder extends Module {
         private static boolean isGeode(BlockState state) {
             return state.isOf(Blocks.AMETHYST_BLOCK) || state.isOf(Blocks.BUDDING_AMETHYST);
         }
-        void onRender3D(meteordevelopment.meteorclient.events.render.Render3DEvent event) {
+        void onRender3D(meteordevelopment.meteorclient.events.render.Render3DEvent event, LongOpenHashSet drawn) {
             ClientWorld level = MinecraftClient.getInstance().world;
             long[] current = this.hits;
             if (level != null && current.length != 0) {
@@ -974,7 +982,7 @@ public class GeodeFinder extends Module {
 
                 for (long packed : current) {
                     BlockPos pos = BlockPos.fromLong(packed);
-                    if (LevelUtil.isLoaded(level, pos.getX() >> 4, pos.getZ() >> 4)) {
+                    if (LevelUtil.isLoaded(level, pos.getX() >> 4, pos.getZ() >> 4) && drawn.add(packed)) {
                         Box box = new Box(pos);
                         event.renderer.box(box, side, line, meteordevelopment.meteorclient.renderer.ShapeMode.Both, 0);
 
